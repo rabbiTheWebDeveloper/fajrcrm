@@ -12,9 +12,6 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // Copied from the ERP and not used by the CRM yet.
-    "src/queries/**",
-    "src/utlis/**",
   ]),
 ]);
 

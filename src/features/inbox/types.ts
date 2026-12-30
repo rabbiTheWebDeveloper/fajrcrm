@@ -30,7 +30,7 @@ export type ConversationItem = {
   } | null
 }
 
-export type MessageMedia = {
+type MessageMedia = {
   mimetype: string
   fileName: string
   size: number | null

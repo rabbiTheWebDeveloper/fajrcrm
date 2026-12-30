@@ -27,7 +27,7 @@ export async function getSync(): Promise<WaSync> {
   ).lean<WaSync>() as Promise<WaSync>
 }
 
-export function isWebhookLive(sync: Pick<WaSync, "lastWebhookAt">): boolean {
+function isWebhookLive(sync: Pick<WaSync, "lastWebhookAt">): boolean {
   return Boolean(sync.lastWebhookAt && Date.now() - sync.lastWebhookAt.getTime() < 30 * MINUTE)
 }
 

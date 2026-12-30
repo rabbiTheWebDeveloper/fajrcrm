@@ -26,7 +26,7 @@ export type RawMessage = {
 
 export type RawContact = { remoteJid?: string; pushName?: string | null }
 
-export type ParsedMedia = {
+type ParsedMedia = {
   mimetype: string
   fileName: string
   size: number | null

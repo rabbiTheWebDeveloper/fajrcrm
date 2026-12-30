@@ -9,7 +9,7 @@ import { UserModel } from "@/model/user-model"
 import { WaConversationModel } from "@/model/wa-conversation-model"
 import { WaMessageModel } from "@/model/wa-message-model"
 
-export type TeamToday = {
+type TeamToday = {
   id: string
   name: string
   read: number

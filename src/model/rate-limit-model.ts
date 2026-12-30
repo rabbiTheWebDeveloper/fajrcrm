@@ -21,5 +21,3 @@ if (process.env.NODE_ENV !== "production" && mongoose.models.RateLimit) {
 }
 
 export const RateLimitModel = mongoose.models.RateLimit ?? mongoose.model("RateLimit", RateLimitSchema);
-
-export default RateLimitModel;

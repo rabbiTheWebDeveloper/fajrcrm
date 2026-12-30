@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model, type Types } from "mongoose"
 
-export const activityTypes = [
+const activityTypes = [
   "auth.login",
   "auth.logout",
   "messages.read",

@@ -6,7 +6,7 @@ import { WaConversationModel } from "@/model/wa-conversation-model"
 import { WaMessageModel, type WaMessage } from "@/model/wa-message-model"
 import { dbConnect } from "@/service/mongo"
 
-import { recountUnread, resolveConversations, toLastMessage } from "./conversations"
+import { recountUnread, resolveConversations } from "./conversations"
 import {
   parseContent,
   parseMessage,
@@ -254,5 +254,3 @@ export async function applyDelete(keyId: string): Promise<Types.ObjectId | null>
   await recountUnread([message.conversation])
   return message.conversation
 }
-
-export { toLastMessage }
