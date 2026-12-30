@@ -1,0 +1,75 @@
+import type { LeadStage } from "@/config/crm"
+import type { MessageStatus, MessageType } from "@/service/whatsapp/parse"
+
+export type { MessageStatus, MessageType }
+
+export type Person = { id: string; name: string }
+export type ReadMark = Person & { at: string }
+
+export type ConversationItem = {
+  id: string
+  /** Best name we have: the team's own, then WhatsApp's, then the number. */
+  title: string
+  name: string
+  whatsappName: string
+  /** Null while WhatsApp hides the number. */
+  phone: string | null
+  email: string
+  stage: LeadStage | null
+  status: "open" | "closed"
+  assignedTo: Person | null
+  unreadCount: number
+  lastReadBy: ReadMark | null
+  lastMessageAt: string | null
+  lastMessage: {
+    type: MessageType
+    body: string
+    direction: "in" | "out"
+    status: MessageStatus | null
+    sentByName: string | null
+  } | null
+}
+
+export type MessageMedia = {
+  mimetype: string
+  fileName: string
+  size: number | null
+  width: number | null
+  height: number | null
+  seconds: number | null
+}
+
+export type MessageItem = {
+  id: string
+  clientId: string | null
+  direction: "in" | "out" | "note"
+  type: MessageType
+  body: string
+  media: MessageMedia | null
+  quoted: { type: MessageType; body: string } | null
+  reactions: string[]
+  status: MessageStatus | null
+  error: string | null
+  /** Teammate who sent it. Null on our messages that were sent from the phone. */
+  sentBy: Person | null
+  readBy: ReadMark[]
+  sentAt: string
+  edited: boolean
+  deleted: boolean
+}
+
+export type Page<T> = { items: T[]; nextCursor: string | null }
+
+export const inboxFilters = ["all", "unread", "waiting", "mine", "closed"] as const
+export type InboxFilter = (typeof inboxFilters)[number]
+
+export type InboxSummary = {
+  unreadChats: number
+  connection: "open" | "connecting" | "close" | "unreachable" | "unknown"
+  imported: boolean
+}
+
+export type ChatEvent = { id: string; text: string; userName: string; at: string }
+
+export const MAX_FILE_BYTES = 16 * 1024 * 1024
+export const MAX_TEXT_LENGTH = 4096

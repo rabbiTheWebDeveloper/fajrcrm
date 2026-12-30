@@ -1,20 +1,19 @@
 import type { Metadata } from "next"
-import { ContactIcon } from "lucide-react"
+import { Suspense } from "react"
 
-import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
+import { Skeleton } from "@/components/ui/skeleton"
+import { ContactsList } from "@/features/contacts/components/contacts-list"
 
 export const metadata: Metadata = { title: "Contacts" }
 
-export default function ContactsPage() {
+export default function ContactsPage({ searchParams }: PageProps<"/contacts">) {
   return (
     <>
-      <PageHeader title="Contacts" description="Customers and companies you work with." />
-      <EmptyState
-        icon={ContactIcon}
-        title="No contacts yet"
-        description="People you add will show up here."
-      />
+      <PageHeader title="Contacts" description="Everyone who has a WhatsApp chat with us." />
+      <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
+        <ContactsList searchParams={searchParams} />
+      </Suspense>
     </>
   )
 }

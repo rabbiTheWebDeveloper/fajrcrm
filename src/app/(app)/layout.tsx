@@ -1,17 +1,46 @@
+import { Suspense } from "react"
+
 import { AppHeader } from "@/components/layout/app-header"
 import { AppSidebar } from "@/components/layout/app-sidebar"
+import { AdminNav, UserMenu, UserMenuSkeleton } from "@/components/layout/user-nav"
+import { RealtimeProvider } from "@/components/shared/realtime"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import { Toaster } from "@/components/ui/sonner"
+import { signOut } from "@/features/auth/actions"
+import { requireUser } from "@/lib/session"
+
+async function SignedInAdminNav() {
+  const user = await requireUser()
+  return user.role === "admin" ? <AdminNav /> : null
+}
+
+async function SignedInUserMenu() {
+  const user = await requireUser()
+  return <UserMenu name={user.name} email={user.email} signOut={signOut} />
+}
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <AppHeader />
-        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 p-4 md:p-6">
+    <RealtimeProvider>
+      <SidebarProvider>
+        <AppSidebar
+          adminNav={
+            <Suspense fallback={null}>
+              <SignedInAdminNav />
+            </Suspense>
+          }
+          userMenu={
+            <Suspense fallback={<UserMenuSkeleton />}>
+              <SignedInUserMenu />
+            </Suspense>
+          }
+        />
+        <SidebarInset className="min-w-0">
+          <AppHeader />
           {children}
-        </div>
-      </SidebarInset>
-    </SidebarProvider>
+        </SidebarInset>
+      </SidebarProvider>
+      <Toaster position="top-center" />
+    </RealtimeProvider>
   )
 }

@@ -1,7 +1,6 @@
 "use client"
 
-import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { Suspense } from "react"
 
 import {
   Sidebar,
@@ -10,43 +9,18 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
 } from "@/components/ui/sidebar"
-import { mainNav, secondaryNav, type NavItem } from "@/config/navigation"
+import { mainNav, secondaryNav } from "@/config/navigation"
 import { siteConfig } from "@/config/site"
 
-function NavMenu({ items }: { items: NavItem[] }) {
-  const pathname = usePathname()
-  const { setOpenMobile } = useSidebar()
+import { NavMenu } from "./nav-menu"
 
-  return (
-    <SidebarMenu>
-      {items.map(({ title, href, icon: Icon }) => {
-        const isActive = pathname === href || pathname.startsWith(`${href}/`)
-
-        return (
-          <SidebarMenuItem key={href}>
-            <SidebarMenuButton asChild isActive={isActive} tooltip={title}>
-              <Link
-                href={href}
-                aria-current={isActive ? "page" : undefined}
-                onClick={() => setOpenMobile(false)}
-              >
-                <Icon />
-                <span>{title}</span>
-              </Link>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        )
-      })}
-    </SidebarMenu>
-  )
+type AppSidebarProps = {
+  adminNav: React.ReactNode
+  userMenu: React.ReactNode
 }
 
-export function AppSidebar() {
+export function AppSidebar({ adminNav, userMenu }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -57,12 +31,18 @@ export function AppSidebar() {
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>
-            <NavMenu items={mainNav} />
+            <Suspense fallback={null}>
+              <NavMenu items={mainNav} />
+            </Suspense>
           </SidebarGroupContent>
         </SidebarGroup>
+        {adminNav}
       </SidebarContent>
       <SidebarFooter>
-        <NavMenu items={secondaryNav} />
+        <Suspense fallback={null}>
+          <NavMenu items={secondaryNav} />
+        </Suspense>
+        {userMenu}
       </SidebarFooter>
     </Sidebar>
   )

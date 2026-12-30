@@ -21,6 +21,8 @@ const messageSchema = new Schema(
     conversation: { type: Schema.Types.ObjectId, ref: "WaConversation", required: true },
     /** WhatsApp's message id. Missing on internal notes and on messages still being sent. */
     keyId: { type: String },
+    /** Made up by the browser that sent it, so the same message is never stored or sent twice. */
+    clientId: { type: String },
     /** Address the message arrived on, needed to send a read receipt. */
     remoteJid: { type: String, default: null },
     /** "note" is internal and never sent to the customer. */
@@ -89,9 +91,14 @@ const messageSchema = new Schema(
 )
 
 messageSchema.index({ keyId: 1 }, { unique: true, partialFilterExpression: { keyId: { $type: "string" } } })
+messageSchema.index(
+  { clientId: 1 },
+  { unique: true, partialFilterExpression: { clientId: { $type: "string" } } }
+)
 messageSchema.index({ conversation: 1, sentAt: -1, _id: -1 })
 messageSchema.index({ conversation: 1 }, { name: "unread_by_conversation", partialFilterExpression: { unread: true } })
 messageSchema.index({ sentAt: -1, direction: 1 })
+messageSchema.index({ "readBy.at": -1 })
 
 if (process.env.NODE_ENV !== "production" && mongoose.models.WaMessage) {
   mongoose.deleteModel("WaMessage")

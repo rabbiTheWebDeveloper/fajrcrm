@@ -1,60 +1,45 @@
 import { UserPlusIcon } from "lucide-react"
+import Link from "next/link"
 
 import { EmptyState } from "@/components/shared/empty-state"
-import { Badge } from "@/components/ui/badge"
-import { Card } from "@/components/ui/card"
+import { PaginationLinks } from "@/components/shared/pagination-links"
+import { PeopleTable } from "@/components/shared/people-table"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
+import { leadStageLabels, leadStages } from "@/config/crm"
 
 import { getLeads } from "../queries"
 
-export async function LeadsTable() {
-  const leads = await getLeads()
+type LeadsTableProps = { searchParams: Promise<Record<string, string | string[] | undefined>> }
 
-  if (leads.length === 0) {
-    return (
-      <EmptyState
-        icon={UserPlusIcon}
-        title="No leads yet"
-        description="New leads will show up here."
-      />
-    )
-  }
+export async function LeadsTable({ searchParams }: LeadsTableProps) {
+  const params = await searchParams
+  const stage = leadStages.find((item) => item === params.stage)
+  const page = Math.max(1, Math.floor(Number(params.page)) || 1)
+  const { rows, pages } = await getLeads({ stage, page })
 
   return (
-    <Card className="py-0">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Name</TableHead>
-            <TableHead>Email</TableHead>
-            <TableHead>Phone</TableHead>
-            <TableHead>Status</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {leads.map((lead) => (
-            <TableRow key={lead.id}>
-              <TableCell className="font-medium">{lead.name}</TableCell>
-              <TableCell>{lead.email ?? "—"}</TableCell>
-              <TableCell>{lead.phone ?? "—"}</TableCell>
-              <TableCell>
-                <Badge variant="secondary" className="capitalize">
-                  {lead.status}
-                </Badge>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </Card>
+    <>
+      <nav aria-label="Lead stage" className="flex flex-wrap gap-1">
+        {[undefined, ...leadStages].map((item) => (
+          <Button key={item ?? "all"} asChild variant={item === stage ? "secondary" : "ghost"}>
+            <Link href={item ? `/leads?stage=${item}` : "/leads"} aria-current={item === stage ? "page" : undefined}>
+              {item ? leadStageLabels[item] : "All"}
+            </Link>
+          </Button>
+        ))}
+      </nav>
+      {rows.length > 0 ? (
+        <PeopleTable rows={rows} />
+      ) : (
+        <EmptyState
+          icon={UserPlusIcon}
+          title={stage ? `No leads in “${leadStageLabels[stage]}”` : "No leads yet"}
+          description="Open a chat in the inbox and pick a lead stage in the contact details."
+        />
+      )}
+      <PaginationLinks path="/leads" params={stage ? { stage } : {}} page={page} pages={pages} />
+    </>
   )
 }
 

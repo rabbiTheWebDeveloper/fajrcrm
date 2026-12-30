@@ -1,20 +1,27 @@
 import type { Metadata } from "next"
-import { SettingsIcon } from "lucide-react"
+import { Suspense } from "react"
 
-import { EmptyState } from "@/components/shared/empty-state"
 import { PageHeader } from "@/components/shared/page-header"
+import { Skeleton } from "@/components/ui/skeleton"
+import { PasswordForm } from "@/features/auth/components/password-form"
+import { ConnectionSettings } from "@/features/connection/components/connection-settings"
+import { requireUser } from "@/lib/session"
 
 export const metadata: Metadata = { title: "Settings" }
+
+async function WhatsAppSettings() {
+  const user = await requireUser()
+  return user.role === "admin" ? <ConnectionSettings /> : null
+}
 
 export default function SettingsPage() {
   return (
     <>
-      <PageHeader title="Settings" description="Workspace and account preferences." />
-      <EmptyState
-        icon={SettingsIcon}
-        title="No settings yet"
-        description="Preferences will appear here."
-      />
+      <PageHeader title="Settings" />
+      <Suspense fallback={<Skeleton className="h-80 w-full rounded-xl" />}>
+        <WhatsAppSettings />
+      </Suspense>
+      <PasswordForm />
     </>
   )
 }

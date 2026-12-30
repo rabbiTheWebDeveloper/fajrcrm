@@ -1,0 +1,143 @@
+import { randomUUID } from "node:crypto"
+
+import { Types } from "mongoose"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+import { CrmActivityModel } from "@/model/crm-activity-model"
+import { WaConversationModel } from "@/model/wa-conversation-model"
+import { WaMessageModel } from "@/model/wa-message-model"
+import { evolution, EvolutionError } from "@/service/whatsapp/evolution"
+import { ingestMessages } from "@/service/whatsapp/ingest"
+import { setupTestDatabase } from "@/test/database"
+
+import { markRead, retryMessage, sendMessage, startConversation, updateConversation } from "./mutations"
+
+vi.mock("next/server", () => ({ after: (task: () => unknown) => void task() }))
+vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }))
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
+
+setupTestDatabase()
+
+const PHONE = "8801700000001@s.whatsapp.net"
+const nadia = { id: String(new Types.ObjectId()), name: "Nadia", email: "n@example.com", role: "agent" as const }
+const rabbi = { id: String(new Types.ObjectId()), name: "Rabbi", email: "r@example.com", role: "admin" as const }
+const T0 = Math.floor(Date.now() / 1000) - 600
+
+let chatId: string
+let sendText: ReturnType<typeof vi.spyOn>
+let receipts: ReturnType<typeof vi.spyOn>
+
+beforeEach(async () => {
+  vi.restoreAllMocks()
+  sendText = vi.spyOn(evolution, "sendText").mockImplementation(async () => ({ key: { id: randomUUID(), fromMe: true, remoteJid: PHONE } }))
+  receipts = vi.spyOn(evolution, "markRead").mockResolvedValue()
+  await ingestMessages(
+    ["a", "b", "c"].map((id, index) => ({
+      key: { id, fromMe: false, remoteJid: PHONE },
+      pushName: "Karim",
+      message: { conversation: id },
+      messageTimestamp: T0 + index,
+    })),
+    { live: true }
+  )
+  chatId = String((await WaConversationModel.findOne().lean())?._id)
+})
+
+const inbound = () => WaMessageModel.find({ direction: "in" }).sort({ sentAt: 1 }).lean()
+const outgoing = (text: string, clientId: string = randomUUID()) => ({ clientId, text })
+
+describe("who read what", () => {
+  it("records each teammate once, with one log entry per visit", async () => {
+    const newest = (await inbound()).at(-1)
+    expect(await markRead(nadia, chatId, [String(newest?._id)])).toBe(3)
+    expect(await markRead(nadia, chatId, [String(newest?._id)])).toBe(0)
+    expect(await markRead(rabbi, chatId, [String(newest?._id)])).toBe(1)
+
+    expect((await inbound()).map((message) => message.readBy.map((mark) => mark.name))).toEqual([["Nadia"], ["Nadia"], ["Nadia", "Rabbi"]])
+    expect(await WaConversationModel.findOne().lean()).toMatchObject({ unreadCount: 0, lastReadBy: { name: "Nadia" } })
+    expect(await CrmActivityModel.find({ type: "messages.read" }).sort({ at: 1 }).lean()).toMatchObject([
+      { userName: "Nadia", count: 3, conversationName: "Karim" },
+      { userName: "Rabbi", count: 1 },
+    ])
+  })
+
+  it("does not double count when two tabs report the same read at once", async () => {
+    const ids = (await inbound()).map((message) => String(message._id))
+    await Promise.all([markRead(nadia, chatId, ids), markRead(nadia, chatId, ids)])
+    for (const message of await inbound()) expect(message.readBy).toHaveLength(1)
+  })
+
+  it("sends read receipts for new messages only", async () => {
+    const ids = (await inbound()).map((message) => String(message._id))
+    await markRead(nadia, chatId, ids)
+    await vi.waitFor(() => expect(receipts).toHaveBeenCalledTimes(1))
+    await markRead(rabbi, chatId, ids)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(receipts).toHaveBeenCalledTimes(1)
+  })
+
+  it("ignores message ids from another chat", async () => {
+    expect(await markRead(nadia, String(new Types.ObjectId()), []).catch((error) => error.status)).toBe(404)
+    expect(await markRead(nadia, chatId, [String(new Types.ObjectId())])).toBe(0)
+  })
+})
+
+describe("who sent what", () => {
+  it("stores the sender and shows it on the chat", async () => {
+    const sent = await sendMessage(nadia, chatId, outgoing("  Walaikum assalam  "))
+    expect(sent).toMatchObject({ status: "sent", body: "Walaikum assalam", sentBy: { name: "Nadia" } })
+    expect((await WaConversationModel.findOne().lean())?.lastMessage).toMatchObject({ direction: "out", sentByName: "Nadia" })
+    expect(await CrmActivityModel.findOne({ type: "message.sent" }).lean()).toMatchObject({ userName: "Nadia", conversationName: "Karim" })
+  })
+
+  it("sends once when the browser repeats the request", async () => {
+    const message = outgoing("Hello")
+    await Promise.all([sendMessage(nadia, chatId, message), sendMessage(nadia, chatId, message)])
+    expect(sendText).toHaveBeenCalledTimes(1)
+    expect(await WaMessageModel.countDocuments({ direction: "out" })).toBe(1)
+  })
+
+  it("keeps the sender when WhatsApp's own report was stored first", async () => {
+    sendText.mockImplementation(async () => {
+      await WaMessageModel.create({ conversation: chatId, keyId: "K1", direction: "out", type: "text", body: "Hi!", status: "delivered", sentAt: new Date() })
+      return { key: { id: "K1", fromMe: true, remoteJid: PHONE } }
+    })
+    await sendMessage(nadia, chatId, outgoing("Hi!"))
+    expect(await WaMessageModel.find({ direction: "out" }).lean()).toMatchObject([{ keyId: "K1", status: "delivered", sentBy: { name: "Nadia" } }])
+  })
+
+  it("keeps a failed message with the reason, and can send it again", async () => {
+    sendText.mockRejectedValueOnce(new EvolutionError("WhatsApp is disconnected. Reconnect it in Settings.", "rejected"))
+    const failed = await sendMessage(nadia, chatId, outgoing("Price is 2000"))
+    expect(failed).toMatchObject({ status: "failed", error: "WhatsApp is disconnected. Reconnect it in Settings." })
+    expect((await WaConversationModel.findOne().lean())?.lastMessage?.body).toBe("c")
+
+    expect(await retryMessage(rabbi, failed.id)).toMatchObject({ status: "sent", error: null, sentBy: { name: "Rabbi" } })
+    await expect(retryMessage(rabbi, failed.id)).rejects.toThrow("can't be sent again")
+  })
+
+  it("refuses empty and oversized messages", async () => {
+    await expect(sendMessage(nadia, chatId, outgoing("   "))).rejects.toThrow("Write a message")
+    await expect(sendMessage(nadia, chatId, outgoing("x".repeat(5000)))).rejects.toThrow("4096")
+    expect(sendText).not.toHaveBeenCalled()
+  })
+})
+
+describe("chat details", () => {
+  it("logs changes, and nothing when nothing changed", async () => {
+    await updateConversation(nadia, chatId, { stage: "qualified", status: "closed" })
+    await updateConversation(nadia, chatId, { stage: "qualified", status: "closed" })
+    expect((await CrmActivityModel.find().sort({ _id: 1 }).lean()).map((entry) => entry.type)).toEqual(["contact.updated", "conversation.closed"])
+  })
+
+  it("finds the existing chat for a number typed the local way", async () => {
+    const check = vi.spyOn(evolution, "checkNumber")
+    expect((await startConversation({ phone: "01700-000001" })).id).toBe(chatId)
+    expect(check).not.toHaveBeenCalled()
+  })
+
+  it("explains when a number is not on WhatsApp", async () => {
+    vi.spyOn(evolution, "checkNumber").mockResolvedValue({ exists: false, jid: "" })
+    await expect(startConversation({ phone: "01799999999" })).rejects.toThrow("not on WhatsApp")
+  })
+})

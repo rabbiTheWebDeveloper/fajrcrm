@@ -37,6 +37,7 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  --color-link: var(--link);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -65,6 +66,8 @@
   --popover-foreground: var(--apple-label);
   --primary: var(--brand);
   --primary-foreground: #ffffff;
+  /* Blue text. `primary` is for blue surfaces: on dark cards it is too dim to read. */
+  --link: var(--brand);
   --secondary: var(--apple-tertiary-system-fill);
   --secondary-foreground: var(--apple-label);
   --muted: var(--apple-quaternary-system-fill);
@@ -95,6 +98,7 @@
   :root {
     --text-secondary: rgb(235 235 245 / 70%);
     --text-destructive: #ff6165;
+    --link: #5cb8ff;
   }
 }
 

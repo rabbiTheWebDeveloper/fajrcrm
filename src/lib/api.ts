@@ -1,5 +1,6 @@
 import "server-only"
 
+import { connection } from "next/server"
 import { z } from "zod"
 
 import { getCurrentUser, type CurrentUser } from "@/lib/session"
@@ -31,6 +32,8 @@ export async function withUser(
   request: Request,
   handler: (user: CurrentUser) => Promise<unknown>
 ): Promise<Response> {
+  // Every answer depends on who asks. Said here, outside the try block, so the build does not try to prerender it.
+  await connection()
   try {
     if (request.method !== "GET" && !isSameOrigin(request)) throw new ApiError(403, "This request came from another site.")
 

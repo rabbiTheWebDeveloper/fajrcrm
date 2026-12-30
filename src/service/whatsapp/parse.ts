@@ -48,6 +48,8 @@ export type ParsedMessage = {
   media: ParsedMedia | null
   quoted: { keyId: string | null; type: MessageType; body: string } | null
   status: MessageStatus | null
+  /** A customer message that was already read, on the phone or by us. */
+  alreadyRead: boolean
   sentAt: Date
 }
 
@@ -252,6 +254,7 @@ export function parseMessage(raw: RawMessage): ParsedMessage | ParsedReaction | 
     ...content,
     quoted: quoted ? { keyId: raw.contextInfo?.stanzaId ?? null, type: quoted.type, body: quoted.body.slice(0, 300) } : null,
     status: fromMe ? (status ?? "sent") : null,
+    alreadyRead: !fromMe && (status === "read" || status === "played"),
     sentAt: new Date((toNumber(raw.messageTimestamp) ?? Date.now() / 1000) * 1000),
   }
 }

@@ -1,0 +1,47 @@
+"use client"
+
+import { MessagesSquareIcon } from "lucide-react"
+
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import { cn } from "@/lib/utils"
+
+import { useOpenChat } from "../hooks"
+import { ConnectionNotice } from "./connection-notice"
+import { ConversationList } from "./conversation-list"
+import { Thread } from "./thread"
+
+export type InboxUser = { id: string; name: string; isAdmin: boolean }
+
+export function InboxScreen({ user }: { user: InboxUser }) {
+  const { chatId, openChat } = useOpenChat()
+
+  return (
+    <div className="flex h-full flex-col border-t">
+      <ConnectionNotice isAdmin={user.isAdmin} />
+      <div className="flex min-h-0 flex-1">
+        {/* Narrow screens show one side at a time. */}
+        <section
+          aria-label="Chats"
+          className={cn("w-full shrink-0 border-r bg-card md:block md:w-80 lg:w-90", chatId && "hidden")}
+        >
+          <ConversationList openId={chatId} onOpen={openChat} isAdmin={user.isAdmin} />
+        </section>
+        <section aria-label="Open chat" className={cn("min-w-0 flex-1", !chatId && "hidden md:block")}>
+          {chatId ? (
+            <Thread key={chatId} conversationId={chatId} user={user} onClose={() => openChat(null)} />
+          ) : (
+            <Empty className="h-full">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <MessagesSquareIcon />
+                </EmptyMedia>
+                <EmptyTitle>Pick a chat</EmptyTitle>
+                <EmptyDescription>Teammates see that you read it as soon as you open it.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}

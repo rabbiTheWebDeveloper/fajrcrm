@@ -1,0 +1,189 @@
+import "server-only"
+
+import type { QueryFilter } from "mongoose"
+
+import type { LeadStage } from "@/config/crm"
+import { ApiError } from "@/lib/api"
+import { formatPhone, normalizePhone } from "@/lib/phone"
+import type { CurrentUser } from "@/lib/session"
+import { CrmActivityModel } from "@/model/crm-activity-model"
+import { UserModel } from "@/model/user-model"
+import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
+import { WaMessageModel, type WaMessage } from "@/model/wa-message-model"
+import { dbConnect } from "@/service/mongo"
+import { getSync } from "@/service/whatsapp/sync"
+
+import { describeActivity } from "@/lib/activity-text"
+import type { ChatEvent, ConversationItem, InboxFilter, InboxSummary, MessageItem, Page, Person } from "./types"
+
+const CONVERSATION_PAGE = 40
+const MESSAGE_PAGE = 50
+
+export function getTitle(conversation: Pick<WaConversation, "name" | "pushName" | "phone">): string {
+  return (
+    conversation.name || conversation.pushName || (conversation.phone ? formatPhone(conversation.phone) : "Hidden number")
+  )
+}
+
+export function toConversationItem(doc: WaConversation): ConversationItem {
+  return {
+    id: String(doc._id),
+    title: getTitle(doc),
+    name: doc.name,
+    whatsappName: doc.pushName,
+    phone: doc.phone ?? null,
+    email: doc.email,
+    stage: (doc.stage as LeadStage | null) ?? null,
+    status: doc.status,
+    assignedTo: doc.assignedTo ? { id: String(doc.assignedTo.user), name: doc.assignedTo.name } : null,
+    unreadCount: doc.unreadCount,
+    lastReadBy: doc.lastReadBy
+      ? { id: String(doc.lastReadBy.user), name: doc.lastReadBy.name, at: doc.lastReadBy.at.toISOString() }
+      : null,
+    lastMessageAt: doc.lastMessageAt?.toISOString() ?? null,
+    lastMessage: doc.lastMessage
+      ? {
+          type: doc.lastMessage.type as MessageItem["type"],
+          body: doc.lastMessage.body,
+          direction: doc.lastMessage.direction,
+          status: (doc.lastMessage.status as MessageItem["status"]) ?? null,
+          sentByName: doc.lastMessage.sentByName ?? null,
+        }
+      : null,
+  }
+}
+
+export function toMessageItem(doc: WaMessage): MessageItem {
+  return {
+    id: String(doc._id),
+    clientId: doc.clientId ?? null,
+    direction: doc.direction,
+    type: doc.type,
+    body: doc.body,
+    media: doc.media
+      ? {
+          mimetype: doc.media.mimetype,
+          fileName: doc.media.fileName,
+          size: doc.media.size ?? null,
+          width: doc.media.width ?? null,
+          height: doc.media.height ?? null,
+          seconds: doc.media.seconds ?? null,
+        }
+      : null,
+    quoted: doc.quoted ? { type: doc.quoted.type as MessageItem["type"], body: doc.quoted.body } : null,
+    reactions: [doc.reactionIn, doc.reactionOut].filter((emoji): emoji is string => Boolean(emoji)),
+    status: doc.status ?? null,
+    error: doc.error ?? null,
+    sentBy: doc.sentBy ? { id: String(doc.sentBy.user), name: doc.sentBy.name } : null,
+    readBy: doc.readBy.map((mark) => ({ id: String(mark.user), name: mark.name, at: mark.at.toISOString() })),
+    sentAt: doc.sentAt.toISOString(),
+    edited: Boolean(doc.editedAt),
+    deleted: Boolean(doc.deletedAt),
+  }
+}
+
+const toCursor = (at: Date, id: unknown) => `${at.getTime()}_${id}`
+
+function parseCursor(cursor: string | null): { at: Date; id: string } | null {
+  const match = cursor?.match(/^(\d{1,15})_([a-f\d]{24})$/)
+  return match ? { at: new Date(Number(match[1])), id: match[2] } : null
+}
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+export async function getConversations(
+  user: CurrentUser,
+  { filter, search, cursor }: { filter: InboxFilter; search: string; cursor: string | null }
+): Promise<Page<ConversationItem>> {
+  await dbConnect()
+  const conditions: QueryFilter<WaConversation>[] = []
+
+  // A search looks everywhere, so nobody misses a chat because of the tab they are on.
+  if (search) {
+    const pattern = new RegExp(escapeRegex(search), "i")
+    const digits = normalizePhone(search) ?? search.replace(/\D/g, "").replace(/^0+/, "")
+    conditions.push({
+      $or: [
+        { name: pattern },
+        { pushName: pattern },
+        { email: pattern },
+        ...(digits.length >= 3 ? [{ phone: new RegExp(digits) }] : []),
+      ],
+    })
+  } else {
+    conditions.push({ status: filter === "closed" ? "closed" : "open" })
+    if (filter === "unread") conditions.push({ unreadCount: { $gt: 0 } })
+    if (filter === "waiting") conditions.push({ "lastMessage.direction": "in" })
+    if (filter === "mine") conditions.push({ "assignedTo.user": user.id })
+  }
+
+  const after = parseCursor(cursor)
+  if (after) {
+    conditions.push({ $or: [{ lastMessageAt: { $lt: after.at } }, { lastMessageAt: after.at, _id: { $lt: after.id } }] })
+  }
+
+  const docs = await WaConversationModel.find({ $and: conditions })
+    .sort({ lastMessageAt: -1, _id: -1 })
+    .limit(CONVERSATION_PAGE + 1)
+    .lean<WaConversation[]>()
+
+  const items = docs.slice(0, CONVERSATION_PAGE)
+  const last = items.at(-1)
+  return {
+    items: items.map(toConversationItem),
+    nextCursor: docs.length > CONVERSATION_PAGE && last?.lastMessageAt ? toCursor(last.lastMessageAt, last._id) : null,
+  }
+}
+
+export async function findConversation(id: string): Promise<WaConversation> {
+  await dbConnect()
+  const doc = await WaConversationModel.findById(id).lean<WaConversation>()
+  if (!doc) throw new ApiError(404, "This conversation does not exist.")
+  return doc
+}
+
+/** Newest first. */
+export async function getMessages(conversationId: string, cursor: string | null): Promise<Page<MessageItem>> {
+  await dbConnect()
+  const before = parseCursor(cursor)
+  const docs = await WaMessageModel.find({
+    conversation: conversationId,
+    ...(before ? { $or: [{ sentAt: { $lt: before.at } }, { sentAt: before.at, _id: { $lt: before.id } }] } : {}),
+  })
+    .sort({ sentAt: -1, _id: -1 })
+    .limit(MESSAGE_PAGE + 1)
+    .lean<WaMessage[]>()
+
+  const items = docs.slice(0, MESSAGE_PAGE)
+  const last = items.at(-1)
+  return {
+    items: items.map(toMessageItem),
+    nextCursor: docs.length > MESSAGE_PAGE && last ? toCursor(last.sentAt, last._id) : null,
+  }
+}
+
+export async function getSummary(): Promise<InboxSummary> {
+  const sync = await getSync()
+  return {
+    unreadChats: await WaConversationModel.countDocuments({ status: "open", unreadCount: { $gt: 0 } }),
+    connection: sync.state,
+    imported: Boolean(sync.importedAt),
+  }
+}
+
+export async function getTeammates(): Promise<Person[]> {
+  await dbConnect()
+  const users = await UserModel.find({ isActive: true }).select("fullName").sort({ fullName: 1 }).lean()
+  return users.map((user) => ({ id: String(user._id), name: user.fullName }))
+}
+
+export async function getChatEvents(conversationId: string): Promise<ChatEvent[]> {
+  await dbConnect()
+  const docs = await CrmActivityModel.find({ conversation: conversationId }).sort({ at: -1, _id: -1 }).limit(30).lean()
+  return docs.map((doc) => ({
+    id: String(doc._id),
+    userName: doc.userName,
+    text: describeActivity({ type: doc.type, count: doc.count ?? null, detail: doc.detail ?? null, conversationName: null }),
+    at: doc.at.toISOString(),
+  }))
+}

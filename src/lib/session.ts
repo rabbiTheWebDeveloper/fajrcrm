@@ -1,6 +1,7 @@
 import "server-only"
 
 import { createHash, randomBytes } from "node:crypto"
+import { io } from "next/cache"
 import { cookies, headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { cache } from "react"
@@ -81,6 +82,8 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value
   if (!token) return null
 
+  // Prefetches can read cookies too. Stop them here: the check below depends on the current time.
+  await io()
   await dbConnect()
   const session = await CrmSessionModel.findOne({ tokenHash: hash(token), expiresAt: { $gt: new Date() } }).lean()
   if (!session) return null

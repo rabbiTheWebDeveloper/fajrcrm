@@ -1,0 +1,22 @@
+import type { NextRequest } from "next/server"
+
+import { startConversation } from "@/features/inbox/mutations"
+import { getConversations } from "@/features/inbox/queries"
+import { inboxFilters, type InboxFilter } from "@/features/inbox/types"
+import { withUser } from "@/lib/api"
+
+export function GET(request: NextRequest) {
+  return withUser(request, (user) => {
+    const params = request.nextUrl.searchParams
+    const filter = params.get("filter") as InboxFilter
+    return getConversations(user, {
+      filter: inboxFilters.includes(filter) ? filter : "all",
+      search: (params.get("q") ?? "").trim().slice(0, 100),
+      cursor: params.get("cursor"),
+    })
+  })
+}
+
+export function POST(request: NextRequest) {
+  return withUser(request, async () => startConversation(await request.json().catch(() => ({}))))
+}
