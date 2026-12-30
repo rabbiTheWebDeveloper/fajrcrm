@@ -8,6 +8,8 @@ import { formatDateTime } from "@/lib/format"
 import type { PersonRow } from "@/service/people"
 
 export function PeopleTable({ rows }: { rows: PersonRow[] }) {
+  const showVia = rows.some((person) => person.via)
+
   return (
     <Card className="py-0">
       <Table>
@@ -15,6 +17,7 @@ export function PeopleTable({ rows }: { rows: PersonRow[] }) {
           <TableRow>
             <TableHead>Name</TableHead>
             <TableHead className="max-sm:hidden">Number</TableHead>
+            {showVia ? <TableHead className="max-lg:hidden">Writes to</TableHead> : null}
             <TableHead>Lead stage</TableHead>
             <TableHead className="max-lg:hidden">Email</TableHead>
             <TableHead className="max-md:hidden">Assigned to</TableHead>
@@ -30,6 +33,7 @@ export function PeopleTable({ rows }: { rows: PersonRow[] }) {
                 </Link>
               </TableCell>
               <TableCell className="tabular-nums max-sm:hidden">{person.phone ?? "Hidden"}</TableCell>
+              {showVia ? <TableCell className="max-w-40 truncate max-lg:hidden">{person.via ?? "—"}</TableCell> : null}
               <TableCell>{person.stage ? <Badge variant="secondary">{leadStageLabels[person.stage]}</Badge> : "—"}</TableCell>
               <TableCell className="max-w-52 truncate max-lg:hidden">{person.email ?? "—"}</TableCell>
               <TableCell className="max-md:hidden">{person.assignedTo ?? "—"}</TableCell>

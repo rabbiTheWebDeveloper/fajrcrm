@@ -19,6 +19,8 @@ export const messageStatuses = ["failed", "pending", "sent", "delivered", "read"
 const messageSchema = new Schema(
   {
     conversation: { type: Schema.Types.ObjectId, ref: "WaConversation", required: true },
+    /** Our number it was sent or received on. */
+    instance: { type: String, required: true },
     /** WhatsApp's message id. Missing on internal notes and on messages still being sent. */
     keyId: { type: String },
     /** Made up by the browser that sent it, so the same message is never stored or sent twice. */
@@ -90,7 +92,8 @@ const messageSchema = new Schema(
   { timestamps: true, versionKey: false }
 )
 
-messageSchema.index({ keyId: 1 }, { unique: true, partialFilterExpression: { keyId: { $type: "string" } } })
+// Per number: when two of our own numbers write to each other, both have the same message id.
+messageSchema.index({ instance: 1, keyId: 1 }, { unique: true, partialFilterExpression: { keyId: { $type: "string" } } })
 messageSchema.index(
   { clientId: 1 },
   { unique: true, partialFilterExpression: { clientId: { $type: "string" } } }

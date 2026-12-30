@@ -15,7 +15,7 @@ export function SetupForm() {
   const [state, action, pending] = useActionState<FormState, FormData>(createFirstAdmin, {})
 
   return (
-    <AuthCard title="Create the first admin" description="You can add the rest of the team after this.">
+    <AuthCard title="Create the super admin" description="This account manages all users and WhatsApp numbers.">
       <form action={action} noValidate>
         <FieldGroup>
           <FormError>{state.error}</FormError>
@@ -51,7 +51,7 @@ export function SetupForm() {
             error={state.fields?.password}
           />
           <SubmitButton pending={pending} size="lg" className="h-10">
-            Create admin
+            Create super admin
           </SubmitButton>
         </FieldGroup>
       </form>

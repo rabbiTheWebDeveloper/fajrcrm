@@ -5,12 +5,12 @@ import { PageHeader } from "@/components/shared/page-header"
 import { AddMemberDialog } from "@/features/team/components/add-member-dialog"
 import { TeamTable, TeamTableSkeleton } from "@/features/team/components/team-table"
 
-export const metadata: Metadata = { title: "Team" }
+export const metadata: Metadata = { title: "Users" }
 
-export default function TeamPage() {
+export default function UsersPage() {
   return (
     <>
-      <PageHeader title="Team" description="Who can sign in to the CRM." actions={<AddMemberDialog />} />
+      <PageHeader title="Users" description="Who can sign in to the CRM, and what they may do." actions={<AddMemberDialog />} />
       <Suspense fallback={<TeamTableSkeleton />}>
         <TeamTable />
       </Suspense>

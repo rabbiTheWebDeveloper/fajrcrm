@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Inbox" }
 
 async function Inbox() {
   const user = await requireUser()
-  return <InboxScreen user={{ id: user.id, name: user.name, isAdmin: user.role === "admin" }} />
+  return <InboxScreen user={{ id: user.id, name: user.name, canManageNumbers: user.role === "super-admin" }} />
 }
 
 export default function InboxPage() {

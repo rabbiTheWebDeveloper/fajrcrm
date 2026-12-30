@@ -17,11 +17,30 @@ pnpm build
 
 ## First start
 
-1. Open `/setup` and create the first admin. It asks for the `SUPER_PASSWORD` from `.env` and closes once an admin exists.
-2. In Settings, check that WhatsApp is connected, then choose "Import old messages".
-3. In Team, add the people who answer messages.
-4. After deploying to a public address, set `APP_URL` to it and choose "Turn on instant delivery" in Settings.
+1. Open `/setup` and create the super admin. It asks for the `SUPER_PASSWORD` from `.env` and closes once a user exists.
+   If there are only admins, one of them can take the role at `/super-admin` with the same key.
+2. In Super admin, WhatsApp numbers, check that the phone is connected, then choose "Import old messages".
+3. In Super admin, Users, add the people who answer messages.
+4. After deploying to a public address, set `APP_URL` to it and choose "Turn on instant delivery" on each number.
    Until then the CRM asks WhatsApp for new messages every few seconds while someone has it open.
+
+## Roles
+
+| | Agent | Admin | Super admin |
+|---|---|---|---|
+| Answer chats, contacts, leads | yes | yes | yes |
+| Activity log | | yes | yes |
+| Users, passwords, WhatsApp numbers | | | yes |
+
+## WhatsApp numbers
+
+Each number is one Evolution instance and one document in `wa_sync`. Chats and messages carry its name in `instance`, so
+the same customer on two numbers has two chats. `src/service/whatsapp/numbers.ts` lists numbers and hands out the client
+for one (`clientFor`); it also adds the number from `.env` and moves data from before there were several.
+
+- With `EVOLUTION_GLOBAL_KEY`, a super admin creates a number with a name and a QR code.
+- Without it, create the instance in Evolution and copy its name and token.
+- Tokens are stored encrypted. Removing a number keeps its chats readable.
 
 ## How messages travel
 

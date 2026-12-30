@@ -1,7 +1,7 @@
 "use client"
 
 import { UserPlusIcon } from "lucide-react"
-import { useActionState, useId, useState } from "react"
+import { useActionState, useState } from "react"
 import { toast } from "sonner"
 
 import { FormField } from "@/components/shared/form-field"
@@ -16,12 +16,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { FieldGroup } from "@/components/ui/field"
 import { PASSWORD_HINT } from "@/lib/password"
 
 import { addMember, type TeamFormState } from "../actions"
-import { roleLabels } from "../types"
+import { MemberFields } from "./member-fields"
 
 export function AddMemberDialog() {
   const [open, setOpen] = useState(false)
@@ -31,7 +30,7 @@ export function AddMemberDialog() {
       <DialogTrigger asChild>
         <Button size="lg">
           <UserPlusIcon />
-          Add teammate
+          Add user
         </Button>
       </DialogTrigger>
       <DialogContent>
@@ -43,7 +42,6 @@ export function AddMemberDialog() {
 }
 
 function AddMemberForm({ onDone }: { onDone: () => void }) {
-  const roleId = useId()
   const [state, action, pending] = useActionState<TeamFormState, FormData>(async (previous, form) => {
     const next = await addMember(previous, form)
     if (next.done) {
@@ -56,45 +54,23 @@ function AddMemberForm({ onDone }: { onDone: () => void }) {
   return (
     <form action={action} noValidate className="flex flex-col gap-4">
       <DialogHeader>
-        <DialogTitle>Add teammate</DialogTitle>
+        <DialogTitle>Add user</DialogTitle>
         <DialogDescription>No email is sent. Give them the password yourself.</DialogDescription>
       </DialogHeader>
       <FieldGroup>
-        <FormField label="Full name" name="name" autoComplete="off" defaultValue={state.values?.name} error={state.fields?.name} />
-        <FormField
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="off"
-          defaultValue={state.values?.email}
-          error={state.fields?.email}
-        />
-        <FormField
-          label="Password"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          hint={PASSWORD_HINT}
-          error={state.fields?.password}
-        />
-        <Field>
-          <FieldLabel htmlFor={roleId}>Role</FieldLabel>
-          <Select name="role" defaultValue={state.values?.role || "agent"} key={state.values?.role}>
-            <SelectTrigger id={roleId} className="w-full" aria-describedby={`${roleId}-hint`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="agent">{roleLabels.agent}</SelectItem>
-              <SelectItem value="admin">{roleLabels.admin}</SelectItem>
-            </SelectContent>
-          </Select>
-          <FieldDescription id={`${roleId}-hint`}>
-            Agents answer chats. Admins also manage the team, WhatsApp and the activity log.
-          </FieldDescription>
-        </Field>
+        <MemberFields state={state}>
+          <FormField
+            label="Password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            hint={PASSWORD_HINT}
+            error={state.fields?.password}
+          />
+        </MemberFields>
       </FieldGroup>
       <DialogFooter>
-        <SubmitButton pending={pending}>Add teammate</SubmitButton>
+        <SubmitButton pending={pending}>Add user</SubmitButton>
       </DialogFooter>
     </form>
   )

@@ -14,7 +14,7 @@ import { dbConnect } from "@/service/mongo"
 const SESSION_DAYS = 14
 const TOUCH_AFTER_MS = 5 * 60_000
 
-export type UserRole = "admin" | "agent"
+export type UserRole = "super-admin" | "admin" | "agent"
 
 export type CurrentUser = {
   id: string
@@ -23,9 +23,9 @@ export type CurrentUser = {
   role: UserRole
 }
 
-/** The ERP user model has many roles. The CRM only needs to know who may manage it. */
+/** The ERP user model has many roles. The CRM knows three: anyone else is an agent. */
 export function toUserRole(role: unknown): UserRole {
-  return role === "admin" || role === "super-admin" ? "admin" : "agent"
+  return role === "super-admin" || role === "admin" ? role : "agent"
 }
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex")
@@ -106,6 +106,18 @@ export async function requireUser(): Promise<CurrentUser> {
 
 export async function requireAdmin(): Promise<CurrentUser> {
   const user = await requireUser()
-  if (user.role !== "admin") redirect("/inbox")
+  if (user.role === "agent") redirect("/inbox")
   return user
+}
+
+export async function hasSuperAdmin(): Promise<boolean> {
+  await dbConnect()
+  return (await UserModel.exists({ role: "super-admin", isActive: true })) !== null
+}
+
+/** For managing users and WhatsApp numbers. While nobody has the role yet, an admin can take it with the key. */
+export async function requireSuperAdmin(): Promise<CurrentUser> {
+  const user = await requireUser()
+  if (user.role === "super-admin") return user
+  redirect(user.role === "admin" && !(await hasSuperAdmin()) ? "/super-admin/claim" : "/inbox")
 }

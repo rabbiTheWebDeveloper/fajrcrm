@@ -59,7 +59,7 @@ export async function recountUnread(conversationIds: Types.ObjectId[]): Promise<
   )
 }
 
-/** Joins chats that turned out to be the same person. Keeps the oldest and everything the team wrote on either. */
+/** Joins chats on one number that turned out to be the same person. Keeps the oldest and everything the team wrote on either. */
 async function mergeConversations(conversations: WaConversation[]): Promise<WaConversation> {
   const [keep, ...others] = [...conversations].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
   const otherIds = others.map((other) => other._id)
@@ -99,12 +99,13 @@ async function mergeConversations(conversations: WaConversation[]): Promise<WaCo
   return merged ?? keep
 }
 
-async function resolvePerson(person: Person, matches: WaConversation[], live: boolean): Promise<WaConversation> {
+async function resolvePerson(instance: string, person: Person, matches: WaConversation[], live: boolean): Promise<WaConversation> {
   const jids = [...person.jids]
   const phoneJid = jids.find(isPhoneJid)
 
   if (matches.length === 0) {
     const created = await WaConversationModel.create({
+      instance,
       jid: phoneJid ?? jids[0],
       jids,
       phone: phoneJid ? phoneJid.split("@")[0] : null,
@@ -135,26 +136,27 @@ async function resolvePerson(person: Person, matches: WaConversation[], live: bo
 /** Finds, creates or joins the chats these messages belong to. Returns chat by address. */
 export async function resolveConversations(
   messages: ParsedMessage[],
-  { live }: { live: boolean }
+  { instance, live }: { instance: string; live: boolean }
 ): Promise<Map<string, WaConversation>> {
   const people = groupPeople(messages)
   const result = new Map<string, WaConversation>()
-  const existing = await WaConversationModel.find({ jids: { $in: people.flatMap((person) => [...person.jids]) } }).lean<
-    WaConversation[]
-  >()
+  const existing = await WaConversationModel.find({
+    instance,
+    jids: { $in: people.flatMap((person) => [...person.jids]) },
+  }).lean<WaConversation[]>()
   const byJid = new Map(existing.flatMap((conversation) => conversation.jids.map((jid) => [jid, conversation] as const)))
 
   for (const person of people) {
     let matches = [...new Set([...person.jids].map((jid) => byJid.get(jid)).filter((item) => item !== undefined))]
     for (let attempt = 0; ; attempt++) {
       try {
-        const conversation = await resolvePerson(person, matches, live)
+        const conversation = await resolvePerson(instance, person, matches, live)
         person.jids.forEach((jid) => result.set(jid, conversation))
         break
       } catch (error) {
         // Another request created the same chat a moment ago: look again and use that one.
         if (!isDuplicateKey(error) || attempt >= 3) throw error
-        matches = await WaConversationModel.find({ jids: { $in: [...person.jids] } }).lean<WaConversation[]>()
+        matches = await WaConversationModel.find({ instance, jids: { $in: [...person.jids] } }).lean<WaConversation[]>()
       }
     }
   }

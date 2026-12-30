@@ -12,11 +12,13 @@ import { StatusTicks } from "./status-ticks"
 
 type ConversationRowProps = {
   conversation: ConversationItem
+  /** Name of our number, when there are several. */
+  via: string | null
   isOpen: boolean
   onOpen: (id: string) => void
 }
 
-export const ConversationRow = memo(function ConversationRow({ conversation, isOpen, onOpen }: ConversationRowProps) {
+export const ConversationRow = memo(function ConversationRow({ conversation, via, isOpen, onOpen }: ConversationRowProps) {
   const { title, lastMessage, lastMessageAt, unreadCount, assignedTo } = conversation
   const preview = lastMessage ? getPreview(lastMessage) : null
   const isUnread = unreadCount > 0
@@ -69,6 +71,7 @@ export const ConversationRow = memo(function ConversationRow({ conversation, isO
             </span>
           ) : null}
         </span>
+        {via ? <span className="truncate text-xs text-muted-foreground">On {via}</span> : null}
       </span>
     </a>
   )

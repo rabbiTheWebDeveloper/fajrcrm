@@ -40,14 +40,17 @@ async function claimOwnMessage(message: ParsedMessage, conversation: Types.Objec
   return claimed !== null
 }
 
-async function insertMessages(rows: { message: ParsedMessage; conversation: Types.ObjectId; unread: boolean }[]): Promise<Set<number>> {
+type NewMessage = { message: ParsedMessage; conversation: Types.ObjectId; unread: boolean }
+
+async function insertMessages(instance: string, rows: NewMessage[]): Promise<Set<number>> {
   if (rows.length === 0) return new Set()
   const operations = rows.map(({ message, conversation, unread }) => ({
     updateOne: {
-      filter: { keyId: message.keyId },
+      filter: { instance, keyId: message.keyId },
       update: {
         $setOnInsert: {
           conversation,
+          instance,
           keyId: message.keyId,
           remoteJid: message.jid,
           direction: message.fromMe ? ("out" as const) : ("in" as const),
@@ -76,11 +79,11 @@ async function insertMessages(rows: { message: ParsedMessage; conversation: Type
   }
 }
 
-async function applyReactions(reactions: ParsedReaction[]): Promise<Types.ObjectId[]> {
+async function applyReactions(instance: string, reactions: ParsedReaction[]): Promise<Types.ObjectId[]> {
   const changed: Types.ObjectId[] = []
   for (const reaction of reactions) {
     const target = await WaMessageModel.findOneAndUpdate(
-      { keyId: reaction.targetKeyId },
+      { instance, keyId: reaction.targetKeyId },
       { $set: { [reaction.fromMe ? "reactionOut" : "reactionIn"]: reaction.emoji } }
     )
       .select("conversation")
@@ -91,11 +94,14 @@ async function applyReactions(reactions: ParsedReaction[]): Promise<Types.Object
 }
 
 /**
- * Stores messages from Evolution, in any order and any number of times.
+ * Stores messages one of our numbers got from Evolution, in any order and any number of times.
  * `live` is for messages arriving now: they can be unread and reopen a closed chat. History never does either.
  * Returns the ids of the chats that changed.
  */
-export async function ingestMessages(raw: RawMessage[], { live }: { live: boolean }): Promise<string[]> {
+export async function ingestMessages(
+  raw: RawMessage[],
+  { instance, live }: { instance: string; live: boolean }
+): Promise<string[]> {
   await dbConnect()
   const parsed = raw.map(parseMessage).filter((item) => item !== null)
   const messages = parsed
@@ -104,7 +110,7 @@ export async function ingestMessages(raw: RawMessage[], { live }: { live: boolea
   const reactions = parsed.filter((item) => item.kind === "reaction")
   if (parsed.length === 0) return []
 
-  const conversations = await resolveConversations(messages, { live })
+  const conversations = await resolveConversations(messages, { instance, live })
   const conversationOf = (message: ParsedMessage) => {
     const conversation = conversations.get(message.jid)
     if (!conversation) throw new Error("Message without a chat")
@@ -113,7 +119,7 @@ export async function ingestMessages(raw: RawMessage[], { live }: { live: boolea
 
   const known = new Map(
     (
-      await WaMessageModel.find({ keyId: { $in: messages.map((message) => message.keyId) } })
+      await WaMessageModel.find({ instance, keyId: { $in: messages.map((message) => message.keyId) } })
         .select("keyId status unread conversation")
         .lean()
     ).map((item) => [item.keyId, item])
@@ -121,12 +127,12 @@ export async function ingestMessages(raw: RawMessage[], { live }: { live: boolea
   const changed: Types.ObjectId[] = []
   const readElsewhere: Types.ObjectId[] = []
 
-  const rows: { message: ParsedMessage; conversation: Types.ObjectId; unread: boolean }[] = []
+  const rows: NewMessage[] = []
   for (const message of messages) {
     const existing = known.get(message.keyId)
     if (existing) {
       if (message.status && message.status !== "sent" && message.status !== existing.status) {
-        const conversationId = await applyStatus(message.keyId, message.status)
+        const conversationId = await applyStatus(instance, message.keyId, message.status)
         if (conversationId) changed.push(conversationId)
       }
       if (message.alreadyRead && existing.unread) {
@@ -143,7 +149,7 @@ export async function ingestMessages(raw: RawMessage[], { live }: { live: boolea
     rows.push({ message, conversation, unread: live && !message.fromMe && !message.alreadyRead })
   }
 
-  const inserted = await insertMessages(rows)
+  const inserted = await insertMessages(instance, rows)
   const newest = new Map<string, (typeof rows)[number]>()
   const answeredAt = new Map<string, { conversation: Types.ObjectId; at: Date }>()
   const reopened: Types.ObjectId[] = []
@@ -191,14 +197,18 @@ export async function ingestMessages(raw: RawMessage[], { live }: { live: boolea
     await recountUnread([...newest.values()].map((row) => row.conversation).concat(readElsewhere))
   }
 
-  changed.push(...readElsewhere, ...(await applyReactions(reactions)))
+  changed.push(...readElsewhere, ...(await applyReactions(instance, reactions)))
   return unique(changed)
 }
 
 /** Moves a message forward to sent, delivered, read… Returns the chat when something changed. */
-export async function applyStatus(keyId: string, status: MessageStatus): Promise<Types.ObjectId | null> {
+export async function applyStatus(
+  instance: string,
+  keyId: string,
+  status: MessageStatus
+): Promise<Types.ObjectId | null> {
   const message = await WaMessageModel.findOneAndUpdate(
-    { keyId, direction: "out", status: { $in: [...statusesBefore(status), null] } },
+    { instance, keyId, direction: "out", status: { $in: [...statusesBefore(status), null] } },
     { $set: { status } }
   )
     .select("conversation")
@@ -212,8 +222,8 @@ export async function applyStatus(keyId: string, status: MessageStatus): Promise
 }
 
 /** The customer's message was read on the phone or another device. */
-export async function applyReadElsewhere(keyId: string): Promise<Types.ObjectId | null> {
-  const message = await WaMessageModel.findOne({ keyId, direction: "in" }).select("conversation sentAt").lean()
+export async function applyReadElsewhere(instance: string, keyId: string): Promise<Types.ObjectId | null> {
+  const message = await WaMessageModel.findOne({ instance, keyId, direction: "in" }).select("conversation sentAt").lean()
   if (!message) return null
   const result = await WaMessageModel.updateMany(
     { conversation: message.conversation, unread: true, sentAt: { $lte: message.sentAt } },
@@ -231,11 +241,15 @@ async function refreshLastMessage(message: WaMessage, body: string): Promise<voi
   )
 }
 
-export async function applyEdit(keyId: string, content: Record<string, unknown>): Promise<Types.ObjectId | null> {
+export async function applyEdit(
+  instance: string,
+  keyId: string,
+  content: Record<string, unknown>
+): Promise<Types.ObjectId | null> {
   const parsed = parseContent(content)
   if (!parsed) return null
   const message = await WaMessageModel.findOneAndUpdate(
-    { keyId, deletedAt: null },
+    { instance, keyId, deletedAt: null },
     { $set: { body: parsed.body, editedAt: new Date() } }
   ).lean<WaMessage>()
   if (!message) return null
@@ -244,9 +258,9 @@ export async function applyEdit(keyId: string, content: Record<string, unknown>)
 }
 
 /** The sender deleted it for everyone. The text goes too; the fact that there was a message stays. */
-export async function applyDelete(keyId: string): Promise<Types.ObjectId | null> {
+export async function applyDelete(instance: string, keyId: string): Promise<Types.ObjectId | null> {
   const message = await WaMessageModel.findOneAndUpdate(
-    { keyId, deletedAt: null },
+    { instance, keyId, deletedAt: null },
     { $set: { deletedAt: new Date(), body: "", media: null, quoted: null, unread: false } }
   ).lean<WaMessage>()
   if (!message) return null

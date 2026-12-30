@@ -1,7 +1,8 @@
 import { ApiError, parseId, withUser } from "@/lib/api"
 import { WaMessageModel } from "@/model/wa-message-model"
 import { dbConnect } from "@/service/mongo"
-import { evolution, EvolutionError } from "@/service/whatsapp/evolution"
+import { EvolutionError } from "@/service/whatsapp/evolution"
+import { clientFor } from "@/service/whatsapp/numbers"
 
 /** Types a browser only displays or plays. Everything else is a download, so a file can never run as a page. */
 const INLINE = /^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|webm|quicktime)|audio\/[\w.+-]+)$/
@@ -10,10 +11,11 @@ export function GET(request: Request, ctx: RouteContext<"/api/inbox/messages/[id
   return withUser(request, async () => {
     const id = parseId((await ctx.params).id, "message")
     await dbConnect()
-    const message = await WaMessageModel.findOne({ _id: id, deletedAt: null }).select("keyId media").lean()
+    const message = await WaMessageModel.findOne({ _id: id, deletedAt: null }).select("instance keyId media").lean()
     if (!message?.keyId || !message.media) throw new ApiError(404, "This file does not exist.")
 
-    const media = await evolution.getMedia(message.keyId).catch((error) => {
+    const client = await clientFor(message.instance)
+    const media = await client.getMedia(message.keyId).catch((error) => {
       if (error instanceof EvolutionError && error.reason === "rejected") return null
       throw error
     })

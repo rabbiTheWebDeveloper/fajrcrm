@@ -1,7 +1,7 @@
 "use client"
 
 import { SquarePenIcon } from "lucide-react"
-import { useState } from "react"
+import { useId, useState } from "react"
 
 import { FormField } from "@/components/shared/form-field"
 import { SubmitButton } from "@/components/shared/submit-button"
@@ -15,7 +15,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
-import { FieldGroup } from "@/components/ui/field"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { sendJson } from "@/lib/fetcher"
 
 import type { ConversationItem } from "../types"
@@ -24,6 +26,8 @@ export function NewChatDialog({ onStarted }: { onStarted: (id: string) => void }
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState(false)
+  const numbers = useInboxSummary().data?.numbers ?? []
+  const numberFieldId = useId()
 
   async function start(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -35,6 +39,7 @@ export function NewChatDialog({ onStarted }: { onStarted: (id: string) => void }
       const chat = await sendJson<ConversationItem>("/api/inbox/conversations", "POST", {
         phone: form.get("phone"),
         name: form.get("name"),
+        numberId: form.get("numberId") ?? undefined,
       })
       setOpen(false)
       onStarted(chat.id)
@@ -74,6 +79,23 @@ export function NewChatDialog({ onStarted }: { onStarted: (id: string) => void }
               hint="Like 01712345678, or with + and country code."
               error={error}
             />
+            {numbers.length > 1 ? (
+              <Field>
+                <FieldLabel htmlFor={numberFieldId}>Write from</FieldLabel>
+                <Select name="numberId" defaultValue={numbers[0].id}>
+                  <SelectTrigger id={numberFieldId} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {numbers.map((number) => (
+                      <SelectItem key={number.id} value={number.id}>
+                        {number.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            ) : null}
             <FormField label="Name (optional)" name="name" autoComplete="off" maxLength={120} />
           </FieldGroup>
           <DialogFooter>

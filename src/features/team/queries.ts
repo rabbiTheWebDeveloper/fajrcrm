@@ -2,16 +2,16 @@ import "server-only"
 
 import type { Types } from "mongoose"
 
-import { requireAdmin, toUserRole } from "@/lib/session"
+import { requireSuperAdmin, toUserRole } from "@/lib/session"
 import { CrmSessionModel } from "@/model/crm-session-model"
 import { UserModel } from "@/model/user-model"
 
 import type { TeamMember } from "./types"
 
 export async function getTeam(): Promise<TeamMember[]> {
-  await requireAdmin()
+  await requireSuperAdmin()
   const [users, seen] = await Promise.all([
-    UserModel.find().select("fullName email role isActive lastLogin").sort({ isActive: -1, fullName: 1 }).lean(),
+    UserModel.find().select("fullName email phone role isActive lastLogin").sort({ isActive: -1, fullName: 1 }).lean(),
     CrmSessionModel.aggregate<{ _id: Types.ObjectId; at: Date }>([
       { $group: { _id: "$user", at: { $max: "$lastSeenAt" } } },
     ]),
@@ -21,6 +21,7 @@ export async function getTeam(): Promise<TeamMember[]> {
     id: String(user._id),
     name: user.fullName,
     email: user.email,
+    phone: user.phone ?? "",
     role: toUserRole(user.role),
     active: user.isActive ?? false,
     lastLoginAt: user.lastLogin?.toISOString() ?? null,

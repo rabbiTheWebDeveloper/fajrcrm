@@ -4,11 +4,11 @@ import { publishChange } from "@/lib/realtime"
 import { WaConversationModel } from "@/model/wa-conversation-model"
 import { WaMessageModel } from "@/model/wa-message-model"
 import { WaSyncModel, type WaSync } from "@/model/wa-sync-model"
-import { dbConnect } from "@/service/mongo"
 
 import { recountUnread } from "./conversations"
-import { evolution, getInstanceName } from "./evolution"
+import type { EvolutionClient } from "./evolution"
 import { ingestMessages } from "./ingest"
+import { clientFor, listNumbers } from "./numbers"
 import { cleanJid, type RawMessage } from "./parse"
 
 const MINUTE = 60_000
@@ -17,15 +17,6 @@ const PULL_MAX_PAGES = 30
 const IMPORT_PAGE = 250
 
 const timeOf = (message: RawMessage) => Number(message.messageTimestamp ?? 0) * 1000
-
-export async function getSync(): Promise<WaSync> {
-  await dbConnect()
-  return WaSyncModel.findOneAndUpdate(
-    { _id: getInstanceName() },
-    { $setOnInsert: { state: "unknown" } },
-    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
-  ).lean<WaSync>() as Promise<WaSync>
-}
 
 function isWebhookLive(sync: Pick<WaSync, "lastWebhookAt">): boolean {
   return Boolean(sync.lastWebhookAt && Date.now() - sync.lastWebhookAt.getTime() < 30 * MINUTE)
@@ -37,24 +28,32 @@ function isWebhookLive(sync: Pick<WaSync, "lastWebhookAt">): boolean {
  * per interval no matter how many people are online.
  */
 export async function pullRecent(): Promise<void> {
-  const current = await getSync()
+  const numbers = await listNumbers()
+  // One number that is down must not hold up the others.
+  const results = await Promise.allSettled(numbers.map(pullNumber))
+  for (const result of results) if (result.status === "rejected") console.error("Pull failed", result.reason)
+}
+
+async function pullNumber(current: WaSync): Promise<void> {
+  const instance = current._id
   const now = Date.now()
   const interval = isWebhookLive(current) ? MINUTE : 8_000
 
   const claimed = await WaSyncModel.findOneAndUpdate(
-    { _id: getInstanceName(), $or: [{ pulledAt: null }, { pulledAt: { $lte: new Date(now - interval) } }] },
+    { _id: instance, removedAt: null, $or: [{ pulledAt: null }, { pulledAt: { $lte: new Date(now - interval) } }] },
     { $set: { pulledAt: new Date(now) } }
   ).lean<WaSync>()
   if (!claimed) return
 
+  const client = await clientFor(instance)
   let state: WaSync["state"]
   try {
-    state = await evolution.getState()
+    state = await client.getState()
   } catch {
     state = "unreachable"
   }
   if (state !== claimed.state) {
-    await WaSyncModel.updateOne({ _id: getInstanceName() }, { $set: { state, stateAt: new Date() } })
+    await WaSyncModel.updateOne({ _id: instance }, { $set: { state, stateAt: new Date() } })
     await publishChange({ conversationIds: [], connection: true })
   }
   if (state === "unreachable") return
@@ -63,15 +62,15 @@ export async function pullRecent(): Promise<void> {
   const since = (claimed.pulledUntil?.getTime() ?? now) - 10 * MINUTE
   const fresh: RawMessage[] = []
   for (let page = 1; page <= PULL_MAX_PAGES; page++) {
-    const { records } = await evolution.findMessages({ page, limit: PULL_PAGE })
+    const { records } = await client.findMessages({ page, limit: PULL_PAGE })
     fresh.push(...records.filter((record) => timeOf(record) >= since))
     if (records.length < PULL_PAGE || records.some((record) => timeOf(record) < since)) break
   }
 
   // Newest first from the server; oldest first keeps messages of the same second in order.
-  const conversationIds = await ingestMessages(fresh.reverse(), { live: true })
+  const conversationIds = await ingestMessages(fresh.reverse(), { instance, live: true })
   const newest = fresh.reduce((latest, record) => Math.max(latest, timeOf(record)), claimed.pulledUntil?.getTime() ?? now)
-  await WaSyncModel.updateOne({ _id: getInstanceName() }, { $max: { pulledUntil: new Date(Math.min(newest, now)) } })
+  await WaSyncModel.updateOne({ _id: instance }, { $max: { pulledUntil: new Date(Math.min(newest, now)) } })
   if (conversationIds.length > 0) {
     await publishChange({ conversationIds: conversationIds.length > 50 ? [] : conversationIds })
   }
@@ -80,23 +79,24 @@ export async function pullRecent(): Promise<void> {
 export type ImportProgress = { page: number; pages: number; done: boolean; messages: number }
 
 /** Copies one page of old messages. The browser calls this page by page, so it can show progress and be stopped. */
-export async function importPage(page: number): Promise<ImportProgress> {
-  await dbConnect()
-  const { records, pages } = await evolution.findMessages({ page, limit: IMPORT_PAGE })
-  await ingestMessages([...records].reverse(), { live: false })
+export async function importPage(instance: string, page: number): Promise<ImportProgress> {
+  const client = await clientFor(instance)
+  const { records, pages } = await client.findMessages({ page, limit: IMPORT_PAGE })
+  await ingestMessages([...records].reverse(), { instance, live: false })
 
   const done = page >= pages
-  if (done) await finishImport()
+  if (done) await finishImport(client)
   return { page, pages, done, messages: records.length }
 }
 
-async function finishImport(): Promise<void> {
-  const contacts = (await evolution.findContacts()).filter((contact) => contact.remoteJid && contact.pushName?.trim())
+async function finishImport(client: EvolutionClient): Promise<void> {
+  const { instance } = client
+  const contacts = (await client.findContacts()).filter((contact) => contact.remoteJid && contact.pushName?.trim())
   if (contacts.length > 0) {
     await WaConversationModel.bulkWrite(
       contacts.map((contact) => ({
         updateOne: {
-          filter: { jids: cleanJid(contact.remoteJid as string), pushName: "" },
+          filter: { instance, jids: cleanJid(contact.remoteJid as string), pushName: "" },
           update: { $set: { pushName: (contact.pushName as string).trim() } },
         },
       })),
@@ -105,8 +105,8 @@ async function finishImport(): Promise<void> {
   }
 
   // Take over what is still unread on the phone, but only messages nobody has answered since.
-  for (const chat of (await evolution.findChats()).filter((item) => (item.unreadCount ?? 0) > 0)) {
-    const conversation = await WaConversationModel.findOne({ jids: cleanJid(chat.remoteJid) }).select("_id").lean()
+  for (const chat of (await client.findChats()).filter((item) => (item.unreadCount ?? 0) > 0)) {
+    const conversation = await WaConversationModel.findOne({ instance, jids: cleanJid(chat.remoteJid) }).select("_id").lean()
     if (!conversation) continue
     const answered = await WaMessageModel.findOne({ conversation: conversation._id, direction: "out" })
       .sort({ sentAt: -1 })
@@ -128,9 +128,8 @@ async function finishImport(): Promise<void> {
   }
 
   await WaSyncModel.updateOne(
-    { _id: getInstanceName() },
-    { $set: { importedAt: new Date(), importedMessages: await WaMessageModel.countDocuments({ direction: { $ne: "note" } }) } },
-    { upsert: true }
+    { _id: instance },
+    { $set: { importedAt: new Date(), importedMessages: await WaMessageModel.countDocuments({ instance, direction: { $ne: "note" } }) } }
   )
   await publishChange({ conversationIds: [] })
 }

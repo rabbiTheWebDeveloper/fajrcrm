@@ -1,37 +1,57 @@
 import "server-only"
 
-import { evolution, EvolutionError } from "@/service/whatsapp/evolution"
-import { getSync } from "@/service/whatsapp/sync"
+import { requireSuperAdmin } from "@/lib/session"
+import { EvolutionError } from "@/service/whatsapp/evolution"
+import { clientFor, getNumber, listNumbers } from "@/service/whatsapp/numbers"
 
-import type { ConnectionStatus } from "./types"
+import type { ConnectionStatus, NumberItem } from "./types"
 
 export function getWebhookUrl(): string | null {
   const base = process.env.APP_URL?.replace(/\/+$/, "")
   return base ? `${base}/api/webhooks/evolution` : null
 }
 
-export async function getConnectionStatus(): Promise<ConnectionStatus> {
-  const [sync, state, profile, webhook] = await Promise.all([
-    getSync(),
-    evolution.getState().catch((error: unknown) => error),
-    evolution.getProfile().catch(() => null),
-    evolution.getWebhook().catch(() => null),
+export async function getNumbers(): Promise<NumberItem[]> {
+  await requireSuperAdmin()
+  return (await listNumbers()).map(({ _id, label, managed }) => ({ id: _id, label, managed }))
+}
+
+function getHost(url: string): string | null {
+  try {
+    return new URL(url).host
+  } catch {
+    return null
+  }
+}
+
+function explain(error: unknown): string {
+  if (!(error instanceof EvolutionError)) return "Can't reach the WhatsApp server."
+  return error.status === 404 ? "This number no longer exists on the WhatsApp server. Remove it here and add it again." : error.message
+}
+
+export async function getConnectionStatus(numberId: string): Promise<ConnectionStatus> {
+  const [number, client] = await Promise.all([getNumber(numberId), clientFor(numberId)])
+  const [state, profile, webhook] = await Promise.all([
+    client.getState().catch((error: unknown) => ({ error })),
+    client.getProfile().catch(() => null),
+    client.getWebhook().catch(() => null),
   ])
-  const failed = typeof state !== "string"
+  const failed = typeof state === "object"
   const expectedUrl = getWebhookUrl()
+  const active = Boolean(webhook?.enabled && expectedUrl && webhook.url === expectedUrl)
 
   return {
-    state: failed ? "unreachable" : (state as ConnectionStatus["state"]),
-    problem: failed ? (state instanceof EvolutionError ? state.message : "Can't reach the WhatsApp server.") : null,
+    state: failed ? "unreachable" : state,
+    problem: failed ? explain(state.error) : null,
     phone: profile?.phone ?? null,
     profileName: profile?.name ?? null,
     webhook: {
-      active: Boolean(webhook?.enabled && expectedUrl && webhook.url === expectedUrl),
-      expectedUrl,
-      lastCallAt: sync.lastWebhookAt?.toISOString() ?? null,
+      active,
+      otherHost: webhook?.enabled && webhook.url && !active ? getHost(webhook.url) : null,
+      lastCallAt: number.lastWebhookAt?.toISOString() ?? null,
     },
-    sendReadReceipts: sync.sendReadReceipts,
-    importedAt: sync.importedAt?.toISOString() ?? null,
-    importedMessages: sync.importedMessages,
+    sendReadReceipts: number.sendReadReceipts,
+    importedAt: number.importedAt?.toISOString() ?? null,
+    importedMessages: number.importedMessages,
   }
 }

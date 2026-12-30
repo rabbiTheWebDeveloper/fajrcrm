@@ -13,6 +13,8 @@ import {
   destroyUserSessions,
   getClientIp,
   getCurrentUser,
+  hasSuperAdmin,
+  requireAdmin,
   requireUser,
 } from "@/lib/session"
 import { UserModel } from "@/model/user-model"
@@ -84,7 +86,15 @@ const setupSchema = z.object({
   password: newPasswordSchema,
 })
 
-/** Creates the first admin. Works only while there are no users, and only with the key from the server's .env. */
+/** Null when the key is right, otherwise what to tell the person. */
+function checkSetupKey(given: string): { error?: string; key?: string } | null {
+  const secret = process.env.SUPER_PASSWORD
+  if (!secret) return { error: "Add SUPER_PASSWORD to .env on the server, then reload this page." }
+  const digest = (value: string) => createHash("sha256").update(value).digest()
+  return timingSafeEqual(digest(secret), digest(given)) ? null : { key: "This is not the SUPER_PASSWORD from .env." }
+}
+
+/** Creates the first super admin. Works only while there are no users, and only with the key from the server's .env. */
 export async function createFirstAdmin(_previous: FormState, form: FormData): Promise<FormState> {
   const values = { name: field(form, "name"), email: field(form, "email") }
   if (await hasUsers()) redirect("/login")
@@ -96,22 +106,36 @@ export async function createFirstAdmin(_previous: FormState, form: FormData): Pr
   const fields: Record<string, string | undefined> = {}
   if (!parsed.success) for (const issue of parsed.error.issues) fields[String(issue.path[0])] ??= issue.message
 
-  const secret = process.env.SUPER_PASSWORD
-  if (!secret) return { values, error: "Add SUPER_PASSWORD to .env on the server, then reload this page." }
-  const digest = (value: string) => createHash("sha256").update(value).digest()
-  if (!timingSafeEqual(digest(secret), digest(field(form, "setupKey")))) fields.setupKey = "This is not the SUPER_PASSWORD from .env."
+  const problem = checkSetupKey(field(form, "setupKey"))
+  if (problem?.error) return { values, error: problem.error }
+  if (problem?.key) fields.setupKey = problem.key
   if (!parsed.success || fields.setupKey) return { values, fields }
 
   const user = await UserModel.create({
     fullName: parsed.data.name,
     email: parsed.data.email,
     password: await bcrypt.hash(parsed.data.password, 12),
-    role: "admin",
-    designation: "Administrator",
+    role: "super-admin",
+    designation: "Super admin",
   })
   await createSession(String(user._id))
   await logActivity({ type: "auth.login", user: { id: String(user._id), name: parsed.data.name } })
-  redirect("/settings")
+  redirect("/super-admin/whatsapp")
+}
+
+/** Makes the signed-in admin the super admin. Only while there is none, and only with the key from .env. */
+export async function claimSuperAdmin(_previous: FormState, form: FormData): Promise<FormState> {
+  const admin = await requireAdmin()
+  if (await hasSuperAdmin()) redirect("/super-admin")
+  if (!(await takeAttempt(`crm-setup:${await getClientIp()}`, 10, 15 * MINUTE))) {
+    return { error: "Too many attempts. Wait 15 minutes, then try again." }
+  }
+  const problem = checkSetupKey(field(form, "setupKey"))
+  if (problem) return { error: problem.error, fields: { setupKey: problem.key } }
+
+  await UserModel.updateOne({ _id: admin.id }, { $set: { role: "super-admin", designation: "Super admin" } })
+  await logActivity({ type: "team.updated", user: admin, detail: "their own role to Super admin" })
+  redirect("/super-admin")
 }
 
 export async function changeOwnPassword(_previous: FormState, form: FormData): Promise<FormState> {

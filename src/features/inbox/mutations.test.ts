@@ -3,10 +3,12 @@ import { randomUUID } from "node:crypto"
 import { Types } from "mongoose"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { seal } from "@/lib/secret-box"
 import { CrmActivityModel } from "@/model/crm-activity-model"
 import { WaConversationModel } from "@/model/wa-conversation-model"
 import { WaMessageModel } from "@/model/wa-message-model"
-import { evolution, EvolutionError } from "@/service/whatsapp/evolution"
+import { WaSyncModel } from "@/model/wa-sync-model"
+import { EvolutionClient, EvolutionError } from "@/service/whatsapp/evolution"
 import { ingestMessages } from "@/service/whatsapp/ingest"
 import { setupTestDatabase } from "@/test/database"
 
@@ -29,8 +31,10 @@ let receipts: ReturnType<typeof vi.spyOn>
 
 beforeEach(async () => {
   vi.restoreAllMocks()
-  sendText = vi.spyOn(evolution, "sendText").mockImplementation(async () => ({ key: { id: randomUUID(), fromMe: true, remoteJid: PHONE } }))
-  receipts = vi.spyOn(evolution, "markRead").mockResolvedValue()
+  sendText = vi.spyOn(EvolutionClient.prototype, "sendText").mockImplementation(async () => ({ key: { id: randomUUID(), fromMe: true, remoteJid: PHONE } }))
+  receipts = vi.spyOn(EvolutionClient.prototype, "markRead").mockResolvedValue()
+  vi.stubEnv("EVOLUTION_WEBHOOK_SECRET", "test-secret")
+  await WaSyncModel.create({ _id: "sales", label: "Sales", token: seal("sales-token") })
   await ingestMessages(
     ["a", "b", "c"].map((id, index) => ({
       key: { id, fromMe: false, remoteJid: PHONE },
@@ -38,7 +42,7 @@ beforeEach(async () => {
       message: { conversation: id },
       messageTimestamp: T0 + index,
     })),
-    { live: true }
+    { instance: "sales", live: true }
   )
   chatId = String((await WaConversationModel.findOne().lean())?._id)
 })
@@ -76,6 +80,14 @@ describe("who read what", () => {
     expect(receipts).toHaveBeenCalledTimes(1)
   })
 
+  it("records the read even when the number's token can't be read", async () => {
+    await WaSyncModel.updateOne({ _id: "sales" }, { $set: { token: "damaged" } })
+    const ids = (await inbound()).map((message) => String(message._id))
+    expect(await markRead(nadia, chatId, ids)).toBe(ids.length)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(receipts).not.toHaveBeenCalled()
+  })
+
   it("ignores message ids from another chat", async () => {
     expect(await markRead(nadia, String(new Types.ObjectId()), []).catch((error) => error.status)).toBe(404)
     expect(await markRead(nadia, chatId, [String(new Types.ObjectId())])).toBe(0)
@@ -99,7 +111,7 @@ describe("who sent what", () => {
 
   it("keeps the sender when WhatsApp's own report was stored first", async () => {
     sendText.mockImplementation(async () => {
-      await WaMessageModel.create({ conversation: chatId, keyId: "K1", direction: "out", type: "text", body: "Hi!", status: "delivered", sentAt: new Date() })
+      await WaMessageModel.create({ instance: "sales", conversation: chatId, keyId: "K1", direction: "out", type: "text", body: "Hi!", status: "delivered", sentAt: new Date() })
       return { key: { id: "K1", fromMe: true, remoteJid: PHONE } }
     })
     await sendMessage(nadia, chatId, outgoing("Hi!"))
@@ -107,9 +119,9 @@ describe("who sent what", () => {
   })
 
   it("keeps a failed message with the reason, and can send it again", async () => {
-    sendText.mockRejectedValueOnce(new EvolutionError("WhatsApp is disconnected. Reconnect it in Settings.", "rejected"))
+    sendText.mockRejectedValueOnce(new EvolutionError("WhatsApp is disconnected. A super admin can reconnect it.", "rejected"))
     const failed = await sendMessage(nadia, chatId, outgoing("Price is 2000"))
-    expect(failed).toMatchObject({ status: "failed", error: "WhatsApp is disconnected. Reconnect it in Settings." })
+    expect(failed).toMatchObject({ status: "failed", error: "WhatsApp is disconnected. A super admin can reconnect it." })
     expect((await WaConversationModel.findOne().lean())?.lastMessage?.body).toBe("c")
 
     expect(await retryMessage(rabbi, failed.id)).toMatchObject({ status: "sent", error: null, sentBy: { name: "Rabbi" } })
@@ -131,13 +143,42 @@ describe("chat details", () => {
   })
 
   it("finds the existing chat for a number typed the local way", async () => {
-    const check = vi.spyOn(evolution, "checkNumber")
+    const check = vi.spyOn(EvolutionClient.prototype, "checkNumber")
     expect((await startConversation({ phone: "01700-000001" })).id).toBe(chatId)
     expect(check).not.toHaveBeenCalled()
   })
 
   it("explains when a number is not on WhatsApp", async () => {
-    vi.spyOn(evolution, "checkNumber").mockResolvedValue({ exists: false, jid: "" })
+    vi.spyOn(EvolutionClient.prototype, "checkNumber").mockResolvedValue({ exists: false, jid: "" })
     await expect(startConversation({ phone: "01799999999" })).rejects.toThrow("not on WhatsApp")
+  })
+})
+
+describe("several numbers of ours", () => {
+  const addSupport = () => WaSyncModel.create({ _id: "support", label: "Support", token: seal("support-token") })
+
+  it("sends from the number the chat is on", async () => {
+    await addSupport()
+    await sendMessage(nadia, chatId, outgoing("Hello"))
+    expect((sendText.mock.contexts[0] as EvolutionClient).instance).toBe("sales")
+  })
+
+  it("asks which number to use, and opens a separate chat on each", async () => {
+    await addSupport()
+    vi.spyOn(EvolutionClient.prototype, "checkNumber").mockResolvedValue({ exists: true, jid: PHONE })
+    await expect(startConversation({ phone: "01700-000001" })).rejects.toThrow("Pick the number")
+    await expect(startConversation({ phone: "01700-000001", numberId: "gone" })).rejects.toThrow("Pick the number")
+    expect((await startConversation({ phone: "01700-000001", numberId: "sales" })).id).toBe(chatId)
+    expect(await startConversation({ phone: "01700-000001", numberId: "support" })).toMatchObject({ numberId: "support" })
+    expect(await WaConversationModel.countDocuments()).toBe(2)
+  })
+
+  it("keeps the message and says why when the number was removed", async () => {
+    await WaSyncModel.updateOne({ _id: "sales" }, { $set: { removedAt: new Date() } })
+    expect(await sendMessage(nadia, chatId, outgoing("Hello"))).toMatchObject({
+      status: "failed",
+      error: "This WhatsApp number is no longer in the CRM.",
+    })
+    expect(sendText).not.toHaveBeenCalled()
   })
 })

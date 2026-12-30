@@ -14,6 +14,8 @@ const activityTypes = [
   "team.added",
   "team.updated",
   "team.password",
+  "team.removed",
+  "team.signedOut",
   "whatsapp.updated",
 ] as const
 

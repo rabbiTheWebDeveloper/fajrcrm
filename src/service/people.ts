@@ -7,12 +7,16 @@ import { formatPhone, normalizePhone } from "@/lib/phone"
 import { requireUser } from "@/lib/session"
 import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
 
+import { listNumbers } from "./whatsapp/numbers"
+
 const PAGE = 50
 
 /** A person we chat with on WhatsApp, as contacts and leads show them. */
 export type PersonRow = {
   id: string
   name: string
+  /** Our number they write to. Null while there is only one. */
+  via: string | null
   phone: string | null
   email: string | null
   stage: LeadStage | null
@@ -38,7 +42,8 @@ export async function getPeople({ search, stage, leadsOnly, page }: PeopleFilter
     ]
   }
 
-  const [docs, total] = await Promise.all([
+  const [numbers, docs, total] = await Promise.all([
+    listNumbers(),
     WaConversationModel.find(conditions)
       .sort({ lastMessageAt: -1, _id: -1 })
       .skip((page - 1) * PAGE)
@@ -46,12 +51,14 @@ export async function getPeople({ search, stage, leadsOnly, page }: PeopleFilter
       .lean<WaConversation[]>(),
     WaConversationModel.countDocuments(conditions),
   ])
+  const labels = new Map(numbers.map((number) => [number._id, number.label]))
   return {
     total,
     pages: Math.max(1, Math.ceil(total / PAGE)),
     rows: docs.map((doc) => ({
       id: String(doc._id),
       name: doc.name || doc.pushName || (doc.phone ? formatPhone(doc.phone) : "Hidden number"),
+      via: labels.has(doc.instance) ? (labels.size > 1 ? (labels.get(doc.instance) ?? null) : null) : "Removed number",
       phone: doc.phone ? formatPhone(doc.phone) : null,
       email: doc.email || null,
       stage: (doc.stage as LeadStage | null) ?? null,

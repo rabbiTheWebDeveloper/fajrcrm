@@ -6,8 +6,8 @@ import {
   LayoutDashboardIcon,
   ListTodoIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   UserPlusIcon,
-  UsersIcon,
   type LucideIcon,
 } from "lucide-react"
 
@@ -26,9 +26,10 @@ export const mainNav: NavItem[] = [
   { title: "Tasks", href: "/tasks", icon: ListTodoIcon },
 ]
 
+export const superAdminNav: NavItem = { title: "Super admin", href: "/super-admin", icon: ShieldCheckIcon }
+
 /** Shown to admins only. The pages check this themselves as well. */
 export const adminNav: NavItem[] = [
-  { title: "Team", href: "/team", icon: UsersIcon },
   { title: "Activity", href: "/activity", icon: HistoryIcon },
 ]
 

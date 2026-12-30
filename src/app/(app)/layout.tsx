@@ -7,11 +7,12 @@ import { RealtimeProvider } from "@/components/shared/realtime"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/sonner"
 import { signOut } from "@/features/auth/actions"
-import { requireUser } from "@/lib/session"
+import { hasSuperAdmin, requireUser } from "@/lib/session"
 
 async function SignedInAdminNav() {
   const user = await requireUser()
-  return user.role === "admin" ? <AdminNav /> : null
+  if (user.role === "agent") return null
+  return <AdminNav showSuperAdmin={user.role === "super-admin" || !(await hasSuperAdmin())} />
 }
 
 async function SignedInUserMenu() {

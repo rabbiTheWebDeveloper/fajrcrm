@@ -8,6 +8,8 @@ export type ReadMark = Person & { at: string }
 
 export type ConversationItem = {
   id: string
+  /** Our WhatsApp number this chat is on. */
+  numberId: string
   /** Best name we have: the team's own, then WhatsApp's, then the number. */
   title: string
   name: string
@@ -63,9 +65,17 @@ export type Page<T> = { items: T[]; nextCursor: string | null }
 export const inboxFilters = ["all", "unread", "waiting", "mine", "closed"] as const
 export type InboxFilter = (typeof inboxFilters)[number]
 
+/** One of our WhatsApp numbers. */
+export type InboxNumber = {
+  id: string
+  label: string
+  state: "open" | "connecting" | "close" | "unreachable" | "unknown"
+}
+
 export type InboxSummary = {
   unreadChats: number
-  connection: "open" | "connecting" | "close" | "unreachable" | "unknown"
+  numbers: InboxNumber[]
+  /** Old messages have been copied from at least one number. */
   imported: boolean
 }
 

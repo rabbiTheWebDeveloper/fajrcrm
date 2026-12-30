@@ -32,6 +32,10 @@ export function describeActivity({ type, count, detail, conversationName }: Acti
       return `changed ${detail ?? "a teammate"}`
     case "team.password":
       return `set a new password for ${detail ?? "a teammate"}`
+    case "team.removed":
+      return `deleted the account of ${detail ?? "a teammate"}`
+    case "team.signedOut":
+      return `signed ${detail ?? "a teammate"} out everywhere`
     case "whatsapp.updated":
       return detail ?? "changed the WhatsApp settings"
   }
@@ -45,7 +49,7 @@ export const activityGroups = {
     types: ["conversation.assigned", "conversation.closed", "conversation.reopened", "contact.updated"],
   },
   logins: { label: "Sign-ins", types: ["auth.login", "auth.logout"] },
-  settings: { label: "Team and settings", types: ["team.added", "team.updated", "team.password", "whatsapp.updated"] },
+  settings: { label: "Team and settings", types: ["team.added", "team.updated", "team.password", "team.removed", "team.signedOut", "whatsapp.updated"] },
 } as const satisfies Record<string, { label: string; types: readonly ActivityType[] }>
 
 export type ActivityGroup = keyof typeof activityGroups

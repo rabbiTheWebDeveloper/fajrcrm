@@ -7,11 +7,12 @@ import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
 import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { cn } from "@/lib/utils"
 
-import { useConversations, useDebounced } from "../hooks"
+import { useConversations, useDebounced, useNumberLabel } from "../hooks"
 import type { InboxFilter } from "../types"
 import { ConversationRow } from "./conversation-row"
 import { ConversationListSkeleton } from "./inbox-skeleton"
@@ -25,18 +26,26 @@ const filters: { value: InboxFilter; label: string; empty: string }[] = [
   { value: "closed", label: "Closed", empty: "Chats you close move here." },
 ]
 
+/** Not a possible instance name: those have no spaces at the start. */
+const ALL_NUMBERS = " all"
+
 type ConversationListProps = {
   openId: string | null
   onOpen: (id: string) => void
-  isAdmin: boolean
+  canManageNumbers: boolean
 }
 
-export function ConversationList({ openId, onOpen, isAdmin }: ConversationListProps) {
+export function ConversationList({ openId, onOpen, canManageNumbers }: ConversationListProps) {
   const [filter, setFilter] = useState<InboxFilter>("all")
   const [query, setQuery] = useState("")
   const search = useDebounced(query.trim())
   const { data: summary } = useInboxSummary()
-  const list = useConversations(filter, search)
+  const numbers = summary?.numbers ?? []
+  const [picked, setPicked] = useState<string | null>(null)
+  // A number that was removed meanwhile no longer filters anything.
+  const numberId = numbers.some((number) => number.id === picked) ? picked : null
+  const numberLabel = useNumberLabel()
+  const list = useConversations(filter, search, numberId)
   const active = filters.find((item) => item.value === filter) ?? filters[0]
 
   return (
@@ -93,6 +102,21 @@ export function ConversationList({ openId, onOpen, isAdmin }: ConversationListPr
             ))}
           </div>
         )}
+        {!search && numbers.length > 1 ? (
+          <Select value={numberId ?? ALL_NUMBERS} onValueChange={(value) => setPicked(value === ALL_NUMBERS ? null : value)}>
+            <SelectTrigger aria-label="WhatsApp number" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_NUMBERS}>All numbers</SelectItem>
+              {numbers.map((number) => (
+                <SelectItem key={number.id} value={number.id}>
+                  {number.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -119,10 +143,10 @@ export function ConversationList({ openId, onOpen, isAdmin }: ConversationListPr
                 {search ? "Search looks at names, numbers and emails." : active.empty}
               </EmptyDescription>
             </EmptyHeader>
-            {!search && filter === "all" && isAdmin && summary && !summary.imported ? (
+            {!search && filter === "all" && canManageNumbers && summary && !summary.imported ? (
               <EmptyContent>
                 <Button asChild variant="outline">
-                  <Link href="/settings">Import old chats</Link>
+                  <Link href="/super-admin/whatsapp">{numbers.length > 0 ? "Import old chats" : "Connect WhatsApp"}</Link>
                 </Button>
               </EmptyContent>
             ) : null}
@@ -132,7 +156,12 @@ export function ConversationList({ openId, onOpen, isAdmin }: ConversationListPr
             <ul className="p-2">
               {list.conversations.map((conversation) => (
                 <li key={conversation.id}>
-                  <ConversationRow conversation={conversation} isOpen={conversation.id === openId} onOpen={onOpen} />
+                  <ConversationRow
+                    conversation={conversation}
+                    via={numberId ? null : numberLabel(conversation.numberId)}
+                    isOpen={conversation.id === openId}
+                    onOpen={onOpen}
+                  />
                 </li>
               ))}
             </ul>

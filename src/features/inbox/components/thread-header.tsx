@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { sendJson } from "@/lib/fetcher"
 import { formatPhone } from "@/lib/phone"
 
-import { useOtherViewers } from "../hooks"
+import { useNumberLabel, useOtherViewers } from "../hooks"
 import type { ConversationItem } from "../types"
 import type { InboxUser } from "./inbox-screen"
 
@@ -26,6 +26,8 @@ type ThreadHeaderProps = {
 
 export function ThreadHeader({ conversationId, conversation, user, onBack, onChanged, onOpenDetails }: ThreadHeaderProps) {
   const viewers = useOtherViewers(conversationId, user.id)
+  const numberLabel = useNumberLabel()
+  const via = conversation ? numberLabel(conversation.numberId) : null
   const [pending, setPending] = useState(false)
   const isClosed = conversation?.status === "closed"
 
@@ -64,6 +66,7 @@ export function ThreadHeader({ conversationId, conversation, user, onBack, onCha
             ) : (
               <p className="truncate text-sm text-muted-foreground">
                 {conversation.phone ? formatPhone(conversation.phone) : "WhatsApp hides this number"}
+                {via ? ` · On ${via}` : null}
               </p>
             )}
           </div>

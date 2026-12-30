@@ -1,9 +1,19 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose"
 
-/** One document per WhatsApp instance: connection state, sync progress and settings. */
+/** One document per WhatsApp number (an Evolution instance): name, token, connection state, sync progress, settings. */
 const syncSchema = new Schema(
   {
+    /** Evolution's instance name. Chats and messages point to it with `instance`. */
     _id: { type: String, required: true },
+    /** What the team calls this number, like "Admissions". */
+    label: { type: String, trim: true, default: "" },
+    /** Instance token, encrypted. Empty for the number from .env, which uses EVOLUTION_API_KEY. */
+    token: { type: String, default: null },
+    /** Created from the CRM, so removing it here also deletes it on the WhatsApp server. */
+    managed: { type: Boolean, default: false },
+    addedAt: { type: Date, default: Date.now },
+    /** Set when taken out of the CRM. Its chats stay readable. */
+    removedAt: { type: Date, default: null },
     state: { type: String, enum: ["open", "connecting", "close", "unreachable", "unknown"], default: "unknown" },
     stateAt: { type: Date, default: null },
     /** Last webhook call received. Tells whether live delivery works. */

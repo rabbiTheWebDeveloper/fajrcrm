@@ -8,9 +8,9 @@ import { Progress } from "@/components/ui/progress"
 import { sendJson } from "@/lib/fetcher"
 
 type Step = { page: number; pages: number; done: boolean; messages: number }
-type ImportHistoryProps = { again: boolean; disabled: boolean; onDone: () => void }
+type ImportHistoryProps = { numberId: string; again: boolean; disabled: boolean; onDone: () => void }
 
-export function ImportHistory({ again, disabled, onDone }: ImportHistoryProps) {
+export function ImportHistory({ numberId, again, disabled, onDone }: ImportHistoryProps) {
   const [progress, setProgress] = useState<{ page: number; pages: number } | null>(null)
   /** Page to go on from after a stop or an error. */
   const [resumeAt, setResumeAt] = useState(1)
@@ -31,7 +31,7 @@ export function ImportHistory({ again, disabled, onDone }: ImportHistoryProps) {
     setProgress({ page: page - 1, pages: Math.max(page, 1) })
     try {
       while (!stopped.current) {
-        const step = await sendJson<Step>("/api/whatsapp/import", "POST", { page })
+        const step = await sendJson<Step>("/api/whatsapp/import", "POST", { numberId, page })
         setProgress({ page, pages: step.pages })
         if (step.done) {
           setResumeAt(1)

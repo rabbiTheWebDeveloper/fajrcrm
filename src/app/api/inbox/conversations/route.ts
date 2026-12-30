@@ -12,6 +12,7 @@ export function GET(request: NextRequest) {
     return getConversations(user, {
       filter: inboxFilters.includes(filter) ? filter : "all",
       search: (params.get("q") ?? "").trim().slice(0, 100),
+      number: params.get("number")?.slice(0, 100) || null,
       cursor: params.get("cursor"),
     })
   })

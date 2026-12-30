@@ -21,7 +21,8 @@ const raw = (id: string, over: { jid?: string; alt?: string; fromMe?: boolean; t
   message: { conversation: over.text ?? `message ${id}` },
   messageTimestamp: T0 + (over.at ?? 0),
 })
-const live = (messages: RawMessage[]) => ingestMessages(messages, { live: true })
+const CRM = "CRM"
+const live = (messages: RawMessage[], instance = CRM) => ingestMessages(messages, { instance, live: true })
 const chat = () => WaConversationModel.findOne().lean()
 
 describe("receiving messages", () => {
@@ -50,9 +51,9 @@ describe("receiving messages", () => {
   })
 
   it("does not mark history as unread or reopen closed chats", async () => {
-    await ingestMessages([raw("1")], { live: false })
+    await ingestMessages([raw("1")], { instance: CRM, live: false })
     await WaConversationModel.updateOne({}, { $set: { status: "closed" } })
-    await ingestMessages([raw("2", { at: 1 })], { live: false })
+    await ingestMessages([raw("2", { at: 1 })], { instance: CRM, live: false })
     expect(await chat()).toMatchObject({ unreadCount: 0, status: "closed" })
     await live([raw("3", { at: 2 })])
     expect(await chat()).toMatchObject({ unreadCount: 1, status: "open" })
@@ -66,7 +67,7 @@ describe("receiving messages", () => {
 
   it("clears unread when it is read on the phone", async () => {
     await live([raw("1"), raw("2", { at: 5 }), raw("3", { at: 10 })])
-    await applyReadElsewhere("2")
+    await applyReadElsewhere(CRM, "2")
     expect((await chat())?.unreadCount).toBe(1)
   })
 })
@@ -99,12 +100,34 @@ describe("one person, two WhatsApp addresses", () => {
   })
 })
 
+describe("several numbers of ours", () => {
+  it("keeps the same customer apart per number", async () => {
+    await live([raw("1", { text: "to sales" })], "sales")
+    await live([raw("2", { text: "to support" })], "support")
+    const chats = await WaConversationModel.find().sort({ instance: 1 }).lean()
+    expect(chats).toMatchObject([
+      { instance: "sales", jid: PHONE, unreadCount: 1, lastMessage: { body: "to sales" } },
+      { instance: "support", jid: PHONE, unreadCount: 1, lastMessage: { body: "to support" } },
+    ])
+  })
+
+  it("stores both sides when our own numbers write to each other with one message id", async () => {
+    await live([raw("same", { jid: "8801800000002@s.whatsapp.net", fromMe: true })], "sales")
+    await live([raw("same", { jid: "8801800000001@s.whatsapp.net" })], "support")
+    expect(await WaMessageModel.countDocuments({ keyId: "same" })).toBe(2)
+    await applyStatus("sales", "same", "read")
+    await applyDelete("support", "same")
+    expect(await WaMessageModel.findOne({ instance: "sales" }).lean()).toMatchObject({ status: "read", deletedAt: null })
+  })
+})
+
 describe("messages sent from the CRM", () => {
   it("recognises its own message when WhatsApp reports it first, and keeps the sender", async () => {
     await live([raw("1")])
     const conversation = await chat()
     const user = new Types.ObjectId()
     await WaMessageModel.create({
+      instance: CRM,
       conversation: conversation?._id,
       clientId: "c1",
       direction: "out",
@@ -122,8 +145,8 @@ describe("messages sent from the CRM", () => {
 
   it("only moves delivery status forward", async () => {
     await live([raw("mine", { fromMe: true })])
-    await applyStatus("mine", "read")
-    await applyStatus("mine", "delivered")
+    await applyStatus(CRM, "mine", "read")
+    await applyStatus(CRM, "mine", "delivered")
     expect((await WaMessageModel.findOne().lean())?.status).toBe("read")
     expect((await chat())?.lastMessage?.status).toBe("read")
   })
@@ -132,7 +155,7 @@ describe("messages sent from the CRM", () => {
 describe("deleting", () => {
   it("removes the text everywhere and the unread mark", async () => {
     await live([raw("1", { text: "secret" })])
-    await applyDelete("1")
+    await applyDelete(CRM, "1")
     const message = await WaMessageModel.findOne().lean()
     expect(message?.body).toBe("")
     expect(message?.deletedAt).toBeTruthy()

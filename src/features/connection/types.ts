@@ -4,8 +4,20 @@ export type ConnectionStatus = {
   problem: string | null
   phone: string | null
   profileName: string | null
-  webhook: { active: boolean; expectedUrl: string | null; lastCallAt: string | null }
+  webhook: {
+    active: boolean
+    /** Host of another program that gets the messages now. Switching ours on replaces it. */
+    otherHost: string | null
+    lastCallAt: string | null
+  }
   sendReadReceipts: boolean
   importedAt: string | null
   importedMessages: number
+}
+
+export type NumberItem = {
+  id: string
+  label: string
+  /** Created from the CRM. Removing it also deletes it on the WhatsApp server. */
+  managed: boolean
 }

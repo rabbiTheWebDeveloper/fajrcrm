@@ -7,9 +7,11 @@ const personSchema = new Schema(
   { _id: false }
 )
 
-/** One WhatsApp chat with one person. Also the CRM's record of that person. */
+/** One WhatsApp chat between one of our numbers and one person. Also the CRM's record of that person. */
 const conversationSchema = new Schema(
   {
+    /** Our number this chat is on. */
+    instance: { type: String, required: true },
     /** Address to send to. */
     jid: { type: String, required: true },
     /**
@@ -61,7 +63,8 @@ const conversationSchema = new Schema(
   { timestamps: true, versionKey: false }
 )
 
-conversationSchema.index({ jids: 1 }, { unique: true })
+conversationSchema.index({ instance: 1, jids: 1 }, { unique: true })
+conversationSchema.index({ instance: 1, lastMessageAt: -1 })
 conversationSchema.index({ lastMessageAt: -1, _id: -1 })
 conversationSchema.index({ status: 1, lastMessageAt: -1 })
 conversationSchema.index({ "assignedTo.user": 1, lastMessageAt: -1 })

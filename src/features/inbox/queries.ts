@@ -11,7 +11,7 @@ import { UserModel } from "@/model/user-model"
 import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
 import { WaMessageModel, type WaMessage } from "@/model/wa-message-model"
 import { dbConnect } from "@/service/mongo"
-import { getSync } from "@/service/whatsapp/sync"
+import { listNumbers } from "@/service/whatsapp/numbers"
 
 import { describeActivity } from "@/lib/activity-text"
 import type { ChatEvent, ConversationItem, InboxFilter, InboxSummary, MessageItem, Page, Person } from "./types"
@@ -28,6 +28,7 @@ export function getTitle(conversation: Pick<WaConversation, "name" | "pushName" 
 export function toConversationItem(doc: WaConversation): ConversationItem {
   return {
     id: String(doc._id),
+    numberId: doc.instance,
     title: getTitle(doc),
     name: doc.name,
     whatsappName: doc.pushName,
@@ -93,12 +94,12 @@ const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$
 
 export async function getConversations(
   user: CurrentUser,
-  { filter, search, cursor }: { filter: InboxFilter; search: string; cursor: string | null }
+  { filter, search, number, cursor }: { filter: InboxFilter; search: string; number: string | null; cursor: string | null }
 ): Promise<Page<ConversationItem>> {
   await dbConnect()
   const conditions: QueryFilter<WaConversation>[] = []
 
-  // A search looks everywhere, so nobody misses a chat because of the tab they are on.
+  // A search looks everywhere, so nobody misses a chat because of the tab or number they are on.
   if (search) {
     const pattern = new RegExp(escapeRegex(search), "i")
     const digits = normalizePhone(search) ?? search.replace(/\D/g, "").replace(/^0+/, "")
@@ -114,6 +115,7 @@ export async function getConversations(
     conditions.push({ status: filter === "closed" ? "closed" : "open" })
     if (filter === "unread") conditions.push({ unreadCount: { $gt: 0 } })
     if (filter === "waiting") conditions.push({ "lastMessage.direction": "in" })
+    if (number) conditions.push({ instance: number })
     if (filter === "mine") conditions.push({ "assignedTo.user": user.id })
   }
 
@@ -163,11 +165,11 @@ export async function getMessages(conversationId: string, cursor: string | null)
 }
 
 export async function getSummary(): Promise<InboxSummary> {
-  const sync = await getSync()
+  const numbers = await listNumbers()
   return {
     unreadChats: await WaConversationModel.countDocuments({ status: "open", unreadCount: { $gt: 0 } }),
-    connection: sync.state,
-    imported: Boolean(sync.importedAt),
+    numbers: numbers.map(({ _id, label, state }) => ({ id: _id, label, state })),
+    imported: numbers.some((number) => number.importedAt),
   }
 }
 

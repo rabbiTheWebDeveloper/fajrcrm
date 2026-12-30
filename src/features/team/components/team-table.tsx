@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { formatDateTime } from "@/lib/format"
-import { requireAdmin } from "@/lib/session"
+import { requireSuperAdmin } from "@/lib/session"
 import { cn } from "@/lib/utils"
 
 import { getTeam } from "../queries"
@@ -12,7 +12,7 @@ import { roleLabels } from "../types"
 import { MemberMenu } from "./member-menu"
 
 export async function TeamTable() {
-  const admin = await requireAdmin()
+  const admin = await requireSuperAdmin()
   const team = await getTeam()
 
   return (
@@ -39,7 +39,7 @@ export async function TeamTable() {
                       {member.name}
                       {member.id === admin.id ? <span className="font-normal text-muted-foreground"> (you)</span> : null}
                     </p>
-                    <p className="text-muted-foreground">{member.email}</p>
+                    <p className="text-muted-foreground wrap-anywhere">{[member.email, member.phone].filter(Boolean).join(" · ")}</p>
                   </div>
                 </div>
               </TableCell>

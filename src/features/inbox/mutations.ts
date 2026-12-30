@@ -13,9 +13,9 @@ import { WaConversationModel, type WaConversation } from "@/model/wa-conversatio
 import { WaMessageModel, type WaMessage } from "@/model/wa-message-model"
 import { logActivity, logRead } from "@/service/activity"
 import { isDuplicateKey, recountUnread, toLastMessage } from "@/service/whatsapp/conversations"
-import { evolution, EvolutionError } from "@/service/whatsapp/evolution"
+import { EvolutionError, type EvolutionClient } from "@/service/whatsapp/evolution"
+import { clientFor, findNumber, listNumbers } from "@/service/whatsapp/numbers"
 import { isPhoneJid, statusesBefore, type MessageStatus, type RawMessage } from "@/service/whatsapp/parse"
-import { getSync } from "@/service/whatsapp/sync"
 
 import { findConversation, getTitle, toConversationItem, toMessageItem } from "./queries"
 import { MAX_FILE_BYTES, MAX_TEXT_LENGTH, type ConversationItem, type MessageItem, type MessageType } from "./types"
@@ -61,13 +61,17 @@ export async function markRead(user: CurrentUser, conversationId: string, messag
 
   after(async () => {
     await publishChange({ conversationIds: [conversationId] })
-    if (wasUnread.length === 0 || !(await getSync()).sendReadReceipts) return
+    if (wasUnread.length === 0 || !(await findNumber(conversation.instance))?.sendReadReceipts) return
     // WhatsApp accepts receipts for phone addresses only.
     const receipts = wasUnread.flatMap((target) => {
       const jid = [target.remoteJid, conversation.jid].find((item) => item && isPhoneJid(item))
       return jid && target.keyId ? [{ remoteJid: jid, id: target.keyId }] : []
     })
-    if (receipts.length > 0) await evolution.markRead(receipts).catch(() => {})
+    if (receipts.length === 0) return
+    // Blue ticks are a courtesy: the read is already recorded, so a removed number must not raise an error here.
+    await clientFor(conversation.instance)
+      .then((client) => client.markRead(receipts))
+      .catch(() => {})
   })
   return result.modifiedCount
 }
@@ -131,19 +135,26 @@ export async function updateConversation(user: CurrentUser, id: string, input: u
 const newChatSchema = z.object({
   phone: z.string("Enter a phone number.").trim().min(1, "Enter a phone number."),
   name: z.string().trim().max(120, "Use at most 120 characters for the name.").optional(),
+  /** Which of our numbers to write from. */
+  numberId: z.string().max(100).optional(),
 })
 
-/** Opens the chat with a number, creating it if this is the first contact. */
+/** Opens the chat with someone on one of our numbers, creating it if this is the first contact. */
 export async function startConversation(input: unknown): Promise<ConversationItem> {
-  const { phone, name } = newChatSchema.parse(input)
+  const { phone, name, numberId } = newChatSchema.parse(input)
   const digits = normalizePhone(phone)
   if (!digits) throw new ApiError(400, "Enter a number like 01712345678 or +44 7911 123456.")
 
-  const find = (jid: string) => WaConversationModel.findOne({ jids: jid }).lean<WaConversation>()
+  const numbers = await listNumbers()
+  const own = numberId ? numbers.find((number) => number._id === numberId) : numbers.length === 1 ? numbers[0] : undefined
+  if (!own) throw new ApiError(400, numbers.length > 0 ? "Pick the number to write from." : "Connect a WhatsApp number first.")
+  const instance = own._id
+
+  const find = (jid: string) => WaConversationModel.findOne({ instance, jids: jid }).lean<WaConversation>()
   const existing = await find(`${digits}@s.whatsapp.net`)
   if (existing) return toConversationItem(existing)
 
-  const check = await evolution.checkNumber(digits)
+  const check = await (await clientFor(instance)).checkNumber(digits)
   if (!check.exists) throw new ApiError(400, "This number is not on WhatsApp.")
   const jid = isPhoneJid(check.jid) ? check.jid : `${digits}@s.whatsapp.net`
   const known = await find(jid)
@@ -151,6 +162,7 @@ export async function startConversation(input: unknown): Promise<ConversationIte
 
   try {
     const created = await WaConversationModel.create({
+      instance,
       jid,
       jids: [jid],
       phone: jid.split("@")[0],
@@ -212,6 +224,7 @@ export async function sendMessage(user: CurrentUser, conversationId: string, inp
   let message: WaMessage
   try {
     const created = await WaMessageModel.create({
+      instance: conversation.instance,
       conversation: conversationId,
       clientId,
       direction: "out",
@@ -234,11 +247,11 @@ export async function sendMessage(user: CurrentUser, conversationId: string, inp
   }
 
   const base64 = file ? Buffer.from(await file.arrayBuffer()).toString("base64") : null
-  return deliver(user, conversation, message, () => {
+  return deliver(user, conversation, message, (client) => {
     const reply = quoted?.keyId ? { key: { id: quoted.keyId } } : undefined
-    if (!file || !base64) return evolution.sendText(conversation.jid, text, reply)
-    if (input.voice) return evolution.sendVoice(conversation.jid, base64)
-    return evolution.sendMedia(
+    if (!file || !base64) return client.sendText(conversation.jid, text, reply)
+    if (input.voice) return client.sendVoice(conversation.jid, base64)
+    return client.sendMedia(
       conversation.jid,
       {
         mediatype: toMediaType(file.type),
@@ -261,8 +274,8 @@ export async function retryMessage(user: CurrentUser, messageId: string): Promis
   ).lean<WaMessage>()
   if (!message) throw new ApiError(409, "This message can't be sent again. Write it once more.")
   const conversation = await findConversation(String(message.conversation))
-  return deliver(user, conversation, message, () =>
-    evolution.sendText(
+  return deliver(user, conversation, message, (client) =>
+    client.sendText(
       conversation.jid,
       message.body,
       message.quoted?.keyId ? { key: { id: message.quoted.keyId } } : undefined
@@ -274,14 +287,14 @@ async function deliver(
   user: CurrentUser,
   conversation: WaConversation,
   message: WaMessage,
-  send: () => Promise<RawMessage>
+  send: (client: EvolutionClient) => Promise<RawMessage>
 ): Promise<MessageItem> {
   const id = String(conversation._id)
   await publishChange({ conversationIds: [id] })
 
   let failure: string | null = null
   try {
-    const sent = await send()
+    const sent = await send(await clientFor(conversation.instance))
     if (!sent.key?.id) throw new EvolutionError("WhatsApp did not confirm this message.", "rejected")
     await attachKey(message, sent.key.id)
   } catch (error) {
@@ -328,7 +341,7 @@ async function attachKey(message: WaMessage, keyId: string): Promise<void> {
     await attach("sent")
   } catch (error) {
     if (!isDuplicateKey(error)) throw error
-    const twin = await WaMessageModel.findOne({ keyId, _id: { $ne: message._id } }).select("sentBy status").lean()
+    const twin = await WaMessageModel.findOne({ instance: message.instance, keyId, _id: { $ne: message._id } }).select("sentBy status").lean()
     if (twin && !twin.sentBy) await WaMessageModel.deleteOne({ _id: twin._id })
     // Two equal messages sent at once swapped ids: the other one gets its own as soon as its request ends.
     else if (twin) await WaMessageModel.updateOne({ _id: twin._id }, { $unset: { keyId: 1 } })
@@ -345,6 +358,7 @@ export async function addNote(user: CurrentUser, conversationId: string, input: 
     { clientId },
     {
       $setOnInsert: {
+        instance: conversation.instance,
         conversation: conversationId,
         clientId,
         direction: "note",

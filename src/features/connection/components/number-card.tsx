@@ -1,12 +1,12 @@
 "use client"
 
 import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon } from "lucide-react"
-import { useOptimistic, useTransition } from "react"
+import { useId, useOptimistic, useTransition } from "react"
 import { toast } from "sonner"
 import useSWR from "swr"
 
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -15,51 +15,65 @@ import { formatDateTime } from "@/lib/format"
 import { formatPhone } from "@/lib/phone"
 
 import { enableWebhook, setReadReceipts } from "../actions"
-import type { ConnectionStatus } from "../types"
+import type { ConnectionStatus, NumberItem } from "../types"
 import { ImportHistory } from "./import-history"
-import { PairPhone } from "./pair-phone"
+import { NumberMenu } from "./number-menu"
+import { ConnectPhone } from "./qr-code"
 
-export function ConnectionSettings() {
-  const { data, error, mutate } = useSWR("/api/whatsapp/status", request<ConnectionStatus>, {
+export function NumberCard({ number }: { number: NumberItem }) {
+  const { data, error, mutate } = useSWR(`/api/whatsapp/status?number=${encodeURIComponent(number.id)}`, request<ConnectionStatus>, {
     // Quick while someone is scanning the code, slow otherwise.
-    refreshInterval: (latest) => (latest?.state === "open" ? 30_000 : 4_000),
+    refreshInterval: (latest) => (latest?.state === "connecting" ? 4_000 : 30_000),
   })
-
-  if (!data) {
-    if (!error) return <Skeleton className="h-80 w-full rounded-xl" />
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>WhatsApp</CardTitle>
-          <CardDescription>{error.message}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button variant="outline" onClick={() => void mutate()}>
-            Try again
-          </Button>
-        </CardContent>
-      </Card>
-    )
-  }
+  const refresh = () => void mutate()
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>WhatsApp</CardTitle>
+        <CardTitle>
+          <h2>{number.label}</h2>
+        </CardTitle>
+        <CardAction>
+          <NumberMenu number={number} isConnected={data?.state === "open"} onChanged={refresh} />
+        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col divide-y">
-        <ConnectionRow status={data} />
-        <DeliveryRow status={data} onChanged={() => void mutate()} />
-        <Row
-          title="Old messages"
-          description={
-            data.importedAt
-              ? `${data.importedMessages.toLocaleString("en-US")} messages are in the CRM. Last import: ${formatDateTime(data.importedAt)}.`
-              : "Copy the chats that are already on this number into the CRM. They are not marked as unread."
-          }
-          action={<ImportHistory again={Boolean(data.importedAt)} disabled={data.state === "unreachable"} onDone={() => void mutate()} />}
-        />
-        <ReceiptsRow status={data} onChanged={() => void mutate()} />
+        {data ? (
+          <>
+            <ConnectionRow number={number} status={data} onChanged={refresh} />
+            <DeliveryRow number={number} status={data} onChanged={refresh} />
+            <Row
+              title="Old messages"
+              description={
+                data.importedAt
+                  ? `${data.importedMessages === 1 ? "1 message is" : `${data.importedMessages.toLocaleString("en-US")} messages are`} in the CRM. Last import: ${formatDateTime(data.importedAt)}.`
+                  : "Copy the chats that are already on this number into the CRM. They are not marked as unread."
+              }
+              action={
+                <ImportHistory
+                  numberId={number.id}
+                  again={Boolean(data.importedAt)}
+                  disabled={data.state === "unreachable"}
+                  onDone={refresh}
+                />
+              }
+            />
+            <ReceiptsRow number={number} status={data} onChanged={refresh} />
+          </>
+        ) : error ? (
+          <Row
+            icon={bad}
+            title="The status could not load"
+            description={error.message}
+            action={
+              <Button variant="outline" onClick={refresh}>
+                Try again
+              </Button>
+            }
+          />
+        ) : (
+          <Skeleton className="h-60 w-full" />
+        )}
       </CardContent>
     </Card>
   )
@@ -85,7 +99,9 @@ function Row({ icon, title, description, action, titleId }: RowProps) {
 const good = <CircleCheckIcon className="size-5 text-chart-2" />
 const bad = <CircleAlertIcon className="size-5 text-destructive" />
 
-function ConnectionRow({ status }: { status: ConnectionStatus }) {
+type StatusRowProps = { number: NumberItem; status: ConnectionStatus; onChanged: () => void }
+
+function ConnectionRow({ number, status, onChanged }: StatusRowProps) {
   if (status.state === "unreachable") {
     return <Row icon={bad} title="WhatsApp can't be reached" description={status.problem} />
   }
@@ -94,8 +110,8 @@ function ConnectionRow({ status }: { status: ConnectionStatus }) {
       <Row
         icon={bad}
         title={status.state === "connecting" ? "Waiting for the phone" : "Phone not connected"}
-        description="Scan a code with the office phone to connect it."
-        action={<PairPhone />}
+        description="Scan a code with the phone of this number to connect it."
+        action={<ConnectPhone number={number} onConnected={onChanged} />}
       />
     )
   }
@@ -105,9 +121,9 @@ function ConnectionRow({ status }: { status: ConnectionStatus }) {
   )
 }
 
-function DeliveryRow({ status, onChanged }: { status: ConnectionStatus; onChanged: () => void }) {
+function DeliveryRow({ number, status, onChanged }: StatusRowProps) {
   const [pending, startTransition] = useTransition()
-  const { active, lastCallAt } = status.webhook
+  const { active, otherHost, lastCallAt } = status.webhook
 
   if (active) {
     return (
@@ -122,7 +138,11 @@ function DeliveryRow({ status, onChanged }: { status: ConnectionStatus; onChange
     <Row
       icon={<CircleDashedIcon className="size-5 text-muted-foreground" />}
       title="Messages arrive with a short delay"
-      description="Until instant delivery is on, the CRM looks for new messages every few seconds, and only while someone has it open."
+      description={
+        otherHost
+          ? `Another program at ${otherHost} gets the messages of this number instantly. Turning this on replaces it.`
+          : "Until instant delivery is on, the CRM looks for new messages every few seconds, and only while someone has it open."
+      }
       action={
         <Button
           variant="outline"
@@ -130,7 +150,7 @@ function DeliveryRow({ status, onChanged }: { status: ConnectionStatus; onChange
           onClick={() =>
             !pending &&
             startTransition(async () => {
-              const result = await enableWebhook()
+              const result = await enableWebhook(number.id)
               if (result.ok) toast("Instant delivery is on")
               else toast.error(result.error, { duration: 8000 })
               onChanged()
@@ -145,23 +165,24 @@ function DeliveryRow({ status, onChanged }: { status: ConnectionStatus; onChange
   )
 }
 
-function ReceiptsRow({ status, onChanged }: { status: ConnectionStatus; onChanged: () => void }) {
+function ReceiptsRow({ number, status, onChanged }: StatusRowProps) {
+  const labelId = useId()
   const [, startTransition] = useTransition()
   const [checked, setChecked] = useOptimistic(status.sendReadReceipts)
 
   return (
     <Row
-      titleId="receipts-label"
+      titleId={labelId}
       title="Blue ticks for customers"
       description="Customers see that their message was read when a teammate opens the chat."
       action={
         <Switch
-          aria-labelledby="receipts-label"
+          aria-labelledby={labelId}
           checked={checked}
           onCheckedChange={(next) =>
             startTransition(async () => {
               setChecked(next)
-              const result = await setReadReceipts(next)
+              const result = await setReadReceipts(number.id, next)
               if (!result.ok) toast.error(result.error)
               onChanged()
               // Hold the new position until the fresh status is here.

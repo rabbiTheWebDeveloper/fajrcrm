@@ -21,16 +21,16 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
-import { adminNav } from "@/config/navigation"
+import { adminNav, superAdminNav } from "@/config/navigation"
 
 import { NavMenu } from "./nav-menu"
 
-export function AdminNav() {
+export function AdminNav({ showSuperAdmin }: { showSuperAdmin: boolean }) {
   return (
     <SidebarGroup>
       <SidebarGroupLabel>Manage</SidebarGroupLabel>
       <SidebarGroupContent>
-        <NavMenu items={adminNav} />
+        <NavMenu items={showSuperAdmin ? [superAdminNav, ...adminNav] : adminNav} />
       </SidebarGroupContent>
     </SidebarGroup>
   )

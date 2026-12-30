@@ -7,6 +7,7 @@ import useSWRInfinite from "swr/infinite"
 
 import { useInboxChanges, useRealtime } from "@/components/shared/realtime"
 import { VIEWING_CHANNEL_PREFIX } from "@/config/realtime"
+import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { request } from "@/lib/fetcher"
 
 import type { ChatEvent, ConversationItem, InboxFilter, MessageItem, Page, Person } from "./types"
@@ -42,12 +43,24 @@ export function useDebounced<T>(value: T, delay = 250): T {
   return debounced
 }
 
-export function useConversations(filter: InboxFilter, search: string) {
+/** Names the number a chat is on. Null while there is only one, as it would say the same everywhere. */
+export function useNumberLabel(): (numberId: string) => string | null {
+  const { data } = useInboxSummary()
+  return (numberId) => {
+    if (!data) return null
+    const number = data.numbers.find((item) => item.id === numberId)
+    if (!number) return "Removed number"
+    return data.numbers.length > 1 ? number.label : null
+  }
+}
+
+export function useConversations(filter: InboxFilter, search: string, numberId: string | null) {
   const refreshInterval = useRefreshInterval()
   const result = useSWRInfinite(
     (_index: number, previous: Page<ConversationItem> | null) => {
       if (previous && !previous.nextCursor) return null
       const params = new URLSearchParams(search ? { q: search } : { filter })
+      if (numberId && !search) params.set("number", numberId)
       if (previous?.nextCursor) params.set("cursor", previous.nextCursor)
       return `/api/inbox/conversations?${params}`
     },

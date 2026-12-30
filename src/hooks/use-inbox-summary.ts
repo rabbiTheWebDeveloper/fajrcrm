@@ -7,7 +7,7 @@ import { request } from "@/lib/fetcher"
 
 type InboxSummary = {
   unreadChats: number
-  connection: "open" | "connecting" | "close" | "unreachable" | "unknown"
+  numbers: { id: string; label: string; state: "open" | "connecting" | "close" | "unreachable" | "unknown" }[]
   imported: boolean
 }
 
