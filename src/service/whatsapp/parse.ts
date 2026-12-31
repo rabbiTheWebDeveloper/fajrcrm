@@ -24,7 +24,7 @@ export type RawMessage = {
   MessageUpdate?: { status?: string }[]
 }
 
-export type RawContact = { remoteJid?: string; pushName?: string | null }
+export type RawContact = { remoteJid?: string; pushName?: string | null; profilePicUrl?: string | null }
 
 type ParsedMedia = {
   mimetype: string
@@ -212,6 +212,12 @@ export const isPhoneJid = (jid: string) => /^\d+@s\.whatsapp\.net$/.test(jid)
 const isPersonJid = (jid: string) => isPhoneJid(jid) || /^\d+@lid$/.test(jid)
 /** Drops the device part: "88017…:12@s.whatsapp.net" becomes "88017…@s.whatsapp.net". */
 export const cleanJid = (jid: string) => jid.replace(/:\d+(?=@)/, "").replace(/@c\.us$/, "@s.whatsapp.net")
+
+/** Evolution fills in the address itself when it has no name. That is not a name, and for hidden numbers misleading. */
+export function contactName(name: string | null | undefined, jids: string[]): string {
+  const trimmed = (name ?? "").trim()
+  return jids.some((jid) => jid.split("@")[0] === trimmed.replace(/^\+/, "")) ? "" : trimmed
+}
 
 /** Null for groups, status updates, channels and housekeeping messages: the inbox is one-to-one chats only. */
 export function parseMessage(raw: RawMessage): ParsedMessage | ParsedReaction | null {

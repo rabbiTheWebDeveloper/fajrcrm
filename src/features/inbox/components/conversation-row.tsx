@@ -13,7 +13,7 @@ import { StatusTicks } from "./status-ticks"
 
 type ConversationRowProps = {
   conversation: ConversationItem
-  /** Where the chat is, when the list does not already say so. */
+  /** Their number, and where the chat is when the list does not already say so. */
   note: string | null
   isOpen: boolean
   onOpen: (id: string) => void
@@ -40,14 +40,14 @@ export const ConversationRow = memo(function ConversationRow({ conversation, not
         isOpen ? "bg-secondary" : "hover:bg-muted active:bg-secondary"
       )}
     >
-      <PersonAvatar name={conversation.name || conversation.whatsappName} className="size-11" />
+      <PersonAvatar name={conversation.name || conversation.whatsappName} photo={conversation.photo} className="size-11" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
           <span className={cn("min-w-0 flex-1 truncate", isUnread ? "font-semibold" : "font-medium")}>{title}</span>
           {lastMessageAt ? (
             <time
               dateTime={lastMessageAt}
-              className={cn("shrink-0 text-xs", isUnread ? "font-medium text-link" : "text-muted-foreground")}
+              className={cn("shrink-0 text-xs", isUnread ? "font-medium text-foreground" : "text-muted-foreground")}
             >
               {formatListTime(lastMessageAt)}
             </time>
@@ -73,7 +73,7 @@ export const ConversationRow = memo(function ConversationRow({ conversation, not
             </span>
           ) : null}
         </span>
-        {note ? <span className="truncate text-xs text-muted-foreground">{note}</span> : null}
+        {note ? <span className="truncate text-xs text-muted-foreground tabular-nums">{note}</span> : null}
       </span>
     </a>
   )

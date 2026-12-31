@@ -1,4 +1,4 @@
-import { PlugIcon, SearchXIcon, UserPlusIcon } from "lucide-react"
+import { MessageCircleIcon, PlugIcon, SearchXIcon, UserPlusIcon } from "lucide-react"
 import Link from "next/link"
 
 import { EmptyState } from "@/components/shared/empty-state"
@@ -98,6 +98,9 @@ function LeadsTable({ rows }: { rows: LeadRow[] }) {
             <TableHead className="max-md:hidden">In charge</TableHead>
             <TableHead className="max-lg:hidden">Country</TableHead>
             <TableHead className="text-right max-md:hidden">Added</TableHead>
+            <TableHead className="w-0">
+              <span className="sr-only">Chat</span>
+            </TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -120,6 +123,17 @@ function LeadsTable({ rows }: { rows: LeadRow[] }) {
               <TableCell className="max-w-44 truncate max-md:hidden">{lead.inCharge ?? "—"}</TableCell>
               <TableCell className="max-w-40 truncate max-lg:hidden">{lead.country || "—"}</TableCell>
               <TableCell className="text-right text-muted-foreground max-md:hidden">{formatDateTime(lead.createdAt)}</TableCell>
+              <TableCell>
+                <Button asChild variant="ghost" size="icon-lg">
+                  <Link
+                    href={lead.chatId ? `/inbox?chat=${lead.chatId}` : `/inbox?new=${encodeURIComponent(lead.phone)}`}
+                    aria-label={`Message ${lead.name || showPhone(lead.phone)} on WhatsApp`}
+                    title="Message on WhatsApp"
+                  >
+                    <MessageCircleIcon />
+                  </Link>
+                </Button>
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

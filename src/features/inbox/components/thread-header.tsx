@@ -55,7 +55,7 @@ export function ThreadHeader({ conversationId, conversation, user, onBack, onCha
       </Button>
       {conversation ? (
         <>
-          <PersonAvatar name={conversation.name || conversation.whatsappName} className="size-10" />
+          <PersonAvatar name={conversation.name || conversation.whatsappName} photo={conversation.photo} className="size-10" />
           <div className="min-w-0 flex-1">
             <h2 className="truncate font-semibold">{conversation.title}</h2>
             {viewers.length > 0 ? (

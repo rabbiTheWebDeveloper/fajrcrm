@@ -86,6 +86,8 @@ async function mergeConversations(conversations: WaConversation[]): Promise<WaCo
         phone: phoneJid ? phoneJid.split("@")[0] : keep.phone,
         name: all.find((item) => item.name)?.name ?? "",
         pushName: all.find((item) => item.pushName)?.pushName ?? "",
+        photoUrl: all.find((item) => item.photoUrl)?.photoUrl ?? "",
+        photoNextAt: all.find((item) => item.photoUrl)?.photoNextAt ?? null,
         email: all.find((item) => item.email)?.email ?? "",
         stage: all.find((item) => item.stage)?.stage ?? null,
         category: all.find((item) => item.category)?.category ?? null,

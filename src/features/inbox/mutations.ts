@@ -7,20 +7,23 @@ import { inboxCategories, inboxLabels, leadStageLabels, leadStages, type InboxCa
 import { ApiError } from "@/lib/api"
 import { canSeeInbox, resolveInboxes } from "@/lib/inbox-access"
 import { normalizePhone } from "@/lib/phone"
+import { takeAttempt } from "@/lib/rate-limit"
 import { publishChange } from "@/lib/realtime"
 import { toUserRole, type CurrentUser } from "@/lib/session"
 import { UserModel } from "@/model/user-model"
 import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
 import { WaMessageModel, type WaMessage } from "@/model/wa-message-model"
+import type { WaSync } from "@/model/wa-sync-model"
 import { logActivity, logRead } from "@/service/activity"
 import { dbConnect } from "@/service/mongo"
 import { isDuplicateKey, recountUnread, toLastMessage } from "@/service/whatsapp/conversations"
 import { EvolutionError, type EvolutionClient } from "@/service/whatsapp/evolution"
 import { clientFor, findNumber, listNumbers } from "@/service/whatsapp/numbers"
-import { isPhoneJid, statusesBefore, type MessageStatus, type RawMessage } from "@/service/whatsapp/parse"
+import { contactName, isPhoneJid, statusesBefore, type MessageStatus, type RawMessage } from "@/service/whatsapp/parse"
+import { downloadPhoto } from "@/service/whatsapp/profiles"
 
 import { findConversation, getTitle, toConversationItem, toMessageItem } from "./queries"
-import { MAX_FILE_BYTES, MAX_TEXT_LENGTH, type ConversationItem, type MessageItem, type MessageType } from "./types"
+import { MAX_FILE_BYTES, MAX_TEXT_LENGTH, type ConversationItem, type MessageItem, type MessageType, type PersonPreview } from "./types"
 
 const reference = (conversation: WaConversation) => ({ id: String(conversation._id), name: getTitle(conversation) })
 
@@ -160,54 +163,89 @@ const newChatSchema = z.object({
   category: z.enum(inboxCategories).optional(),
 })
 
-/** Opens the chat with someone on one of our numbers, creating it if this is the first contact. */
-export async function startConversation(user: CurrentUser, input: unknown): Promise<ConversationItem> {
-  const { phone, name, numberId, category } = newChatSchema.parse(input)
+type Target = { number: WaSync; jid: string } & ({ chat: WaConversation } | { chat: null; whatsappName: string })
+
+/** Finds who a typed number belongs to: a chat we already have, or someone new on WhatsApp. */
+async function findTarget(user: CurrentUser, { phone, numberId }: { phone: string; numberId?: string }): Promise<Target> {
   const digits = normalizePhone(phone)
   if (!digits) throw new ApiError(400, "Enter a number like 01712345678 or +44 7911 123456.")
 
+  const numbers = await listNumbers()
+  const number = numberId ? numbers.find((item) => item._id === numberId) : numbers.length === 1 ? numbers[0] : undefined
+  if (!number) throw new ApiError(400, numbers.length > 0 ? "Pick the number to write from." : "Connect a WhatsApp number first.")
+
+  const typed = `${digits}@s.whatsapp.net`
+  const existing = await findChat(user, number._id, typed)
+  if (existing) return { number, jid: typed, chat: existing }
+
+  const check = await (await clientFor(number._id)).checkNumber(digits)
+  if (!check.exists) throw new ApiError(400, "This number is not on WhatsApp.")
+  const jid = isPhoneJid(check.jid) ? check.jid : typed
+  const known = await findChat(user, number._id, jid)
+  return known ? { number, jid, chat: known } : { number, jid, chat: null, whatsappName: contactName(check.name, [jid]) }
+}
+
+async function findChat(user: CurrentUser, instance: string, jid: string): Promise<WaConversation | null> {
+  const chat = await WaConversationModel.findOne({ instance, jids: jid }).lean<WaConversation>()
+  if (!chat || canSeeInbox(user, chat.category)) return chat
+  const inbox = inboxLabels[(chat.category as InboxCategory | null) ?? "unsorted"]
+  throw new ApiError(403, `This person already has a chat in ${inbox}, which you can't open.`)
+}
+
+/** Shows who a number belongs to before anything is written. Nothing is stored. */
+export async function lookUpPerson(user: CurrentUser, input: unknown): Promise<PersonPreview> {
+  const wanted = newChatSchema.pick({ phone: true, numberId: true }).parse(input)
+  // WhatsApp restricts numbers that check many others, and this must not become a way to do that.
+  if (!(await takeAttempt(`lookup:${user.id}`, 60, 10 * 60_000))) {
+    throw new ApiError(429, "You checked many numbers. Wait a few minutes, or open the chat without checking.")
+  }
+
+  const target = await findTarget(user, wanted)
+  const phone = target.jid.split("@")[0]
+  if (target.chat) {
+    const { id, name, whatsappName, photo } = toConversationItem(target.chat)
+    return { phone, name: name || whatsappName || null, photo, chatId: id }
+  }
+
+  const link = await (await clientFor(target.number._id)).getPhotoUrl(target.jid).catch(() => null)
+  const photo = link ? await downloadPhoto(link) : null
+  return {
+    phone,
+    name: target.whatsappName || null,
+    photo: photo ? `data:${photo.type};base64,${Buffer.from(photo.bytes).toString("base64")}` : null,
+    chatId: null,
+  }
+}
+
+/** Opens the chat with someone on one of our numbers, creating it if this is the first contact. */
+export async function startConversation(user: CurrentUser, input: unknown): Promise<ConversationItem> {
+  const { name, category, ...wanted } = newChatSchema.parse(input)
   if (category && !canSeeInbox(user, category)) throw new ApiError(403, `You can't open ${inboxLabels[category]}.`)
 
-  const numbers = await listNumbers()
-  const own = numberId ? numbers.find((number) => number._id === numberId) : numbers.length === 1 ? numbers[0] : undefined
-  if (!own) throw new ApiError(400, numbers.length > 0 ? "Pick the number to write from." : "Connect a WhatsApp number first.")
-  const instance = own._id
-
-  const open = (chat: WaConversation): ConversationItem => {
-    if (canSeeInbox(user, chat.category)) return toConversationItem(chat)
-    const inbox = inboxLabels[(chat.category as InboxCategory | null) ?? "unsorted"]
-    throw new ApiError(403, `This person already has a chat in ${inbox}, which you can't open.`)
-  }
-  const find = (jid: string) => WaConversationModel.findOne({ instance, jids: jid }).lean<WaConversation>()
-  const existing = await find(`${digits}@s.whatsapp.net`)
-  if (existing) return open(existing)
-
-  const check = await (await clientFor(instance)).checkNumber(digits)
-  if (!check.exists) throw new ApiError(400, "This number is not on WhatsApp.")
-  const jid = isPhoneJid(check.jid) ? check.jid : `${digits}@s.whatsapp.net`
-  const known = await find(jid)
-  if (known) return open(known)
+  const target = await findTarget(user, wanted)
+  if (target.chat) return toConversationItem(target.chat)
+  const { number, jid, whatsappName } = target
 
   // Without a choice the number decides, unless that would put the chat where its own author can't open it.
-  const preferred = category ?? (own.category as InboxCategory | null) ?? null
+  const preferred = category ?? (number.category as InboxCategory | null) ?? null
   const start = canSeeInbox(user, preferred) ? preferred : (inboxCategories.find((item) => user.inboxes.includes(item)) ?? null)
 
   try {
     const created = await WaConversationModel.create({
-      instance,
+      instance: number._id,
       jid,
       jids: [jid],
       phone: jid.split("@")[0],
       name: name ?? "",
-      pushName: check.name ?? "",
+      pushName: whatsappName,
       category: start,
       lastMessageAt: new Date(),
     })
     after(() => publishChange({ conversationIds: [String(created._id)] }))
     return toConversationItem(created.toObject() as WaConversation)
   } catch (error) {
-    const other = isDuplicateKey(error) ? await find(jid) : null
-    if (other) return open(other)
+    const other = isDuplicateKey(error) ? await findChat(user, number._id, jid) : null
+    if (other) return toConversationItem(other)
     throw error
   }
 }

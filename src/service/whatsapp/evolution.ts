@@ -158,6 +158,15 @@ export class EvolutionClient {
     return list[0] ?? { exists: false, jid: "" }
   }
 
+  /** Null when there is no photo, or when their privacy settings hide it from us. */
+  async getPhotoUrl(jid: string): Promise<string | null> {
+    const data = await this.call<{ profilePictureUrl?: string | null }>("/chat/fetchProfilePictureUrl", {
+      body: { number: jid },
+      timeout: 15_000,
+    })
+    return data?.profilePictureUrl ?? null
+  }
+
   async findMessages(options: { page: number; limit: number; keyId?: string }): Promise<{
     records: RawMessage[]
     total: number

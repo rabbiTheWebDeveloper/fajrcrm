@@ -15,7 +15,7 @@ import { ingestMessages } from "@/service/whatsapp/ingest"
 import { setupTestDatabase } from "@/test/database"
 
 import { getChatEvents, getConversations, getMessages, getSummary } from "./queries"
-import { addNote, markRead, retryMessage, sendMessage, startConversation, updateConversation } from "./mutations"
+import { addNote, markRead, retryMessage, lookUpPerson, sendMessage, startConversation, updateConversation } from "./mutations"
 
 vi.mock("next/server", () => ({ after: (task: () => unknown) => void task() }))
 vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }))
@@ -155,6 +155,26 @@ describe("chat details", () => {
     vi.spyOn(EvolutionClient.prototype, "checkNumber").mockResolvedValue({ exists: false, jid: "" })
     await expect(startConversation(nadia, { phone: "01799999999" })).rejects.toThrow("not on WhatsApp")
   })
+
+  it("shows who a new number belongs to, without storing anything", async () => {
+    vi.spyOn(EvolutionClient.prototype, "checkNumber").mockResolvedValue({ exists: true, jid: "8801799999999@s.whatsapp.net", name: "Selina" })
+    vi.spyOn(EvolutionClient.prototype, "getPhotoUrl").mockResolvedValue("https://pps.whatsapp.net/v/new.jpg")
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("jpg", { headers: { "content-type": "image/jpeg" } }))
+    expect(await lookUpPerson(nadia, { phone: "01799999999" })).toEqual({
+      phone: "8801799999999",
+      name: "Selina",
+      photo: `data:image/jpeg;base64,${Buffer.from("jpg").toString("base64")}`,
+      chatId: null,
+    })
+    expect(await WaConversationModel.countDocuments()).toBe(1)
+  })
+
+  it("points to the chat we already have, and stops someone checking number after number", async () => {
+    expect(await lookUpPerson(nadia, { phone: "01700-000001" })).toMatchObject({ name: "Karim", chatId })
+    for (let i = 0; i < 59; i++) await lookUpPerson(nadia, { phone: "01700-000001" })
+    await expect(lookUpPerson(nadia, { phone: "01700-000001" })).rejects.toMatchObject({ status: 429 })
+    expect(await lookUpPerson(rabbi, { phone: "01700-000001" })).toMatchObject({ chatId })
+  })
 })
 
 describe("several numbers of ours", () => {
@@ -252,6 +272,7 @@ describe("inbox access", () => {
       () => retryMessage(outsider, failed.id),
       () => updateConversation(outsider, chatId, { category: "new-sales" }),
       () => startConversation(outsider, { phone: "01700-000001" }),
+      () => lookUpPerson(outsider, { phone: "01700-000001" }),
     ]
     for (const call of calls) await expect(call()).rejects.toMatchObject({ status: 403 })
     expect(sendText).toHaveBeenCalledTimes(1)

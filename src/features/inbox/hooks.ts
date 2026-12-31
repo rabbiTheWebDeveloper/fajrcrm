@@ -10,8 +10,9 @@ import type { InboxView } from "@/config/crm"
 import { VIEWING_CHANNEL_PREFIX } from "@/config/realtime"
 import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { request } from "@/lib/fetcher"
+import { isCompletePhone, normalizePhone } from "@/lib/phone"
 
-import type { ChatEvent, ConversationItem, InboxFilter, MessageItem, Page, Person, Teammate } from "./types"
+import type { ChatEvent, ConversationItem, InboxFilter, MessageItem, Page, Person, PersonPreview, Teammate } from "./types"
 
 /** Timer for when live updates are off, and a slow safety net when they are on. */
 const useRefreshInterval = () => (useRealtime().connected ? 60_000 : 6_000)
@@ -33,6 +34,34 @@ export function useOpenChat() {
     [pathname]
   )
   return { chatId: chatId && /^[a-f\d]{24}$/i.test(chatId) ? chatId : null, openChat }
+}
+
+/** "?new=" opens the form for a new chat, so other pages can link to it with someone's number filled in. */
+export function useNewChat() {
+  const phone = useSearchParams().get("new")
+
+  const setNewChat = useCallback((next: string | null) => {
+    const url = new URL(window.location.href)
+    if (next === null) url.searchParams.delete("new")
+    else url.searchParams.set("new", next)
+    // No entry of its own: Back should not bring back a form someone closed.
+    window.history.replaceState(null, "", url)
+  }, [])
+  return { phone, setNewChat }
+}
+
+/** Who has this number, asked once it is typed in full. */
+export function usePersonLookup(input: string, numberId: string | undefined) {
+  const typed = normalizePhone(input)
+  const digits = typed && isCompletePhone(typed) ? typed : null
+  const settled = useDebounced(digits, 600)
+  const isCurrent = digits !== null && digits === settled
+  const { data, error, isLoading } = useSWR<PersonPreview, Error>(
+    isCurrent && numberId ? `/api/inbox/lookup?${new URLSearchParams({ phone: `+${digits}`, number: numberId })}` : null,
+    request<PersonPreview>,
+    { revalidateOnFocus: false, revalidateOnReconnect: false, shouldRetryOnError: false }
+  )
+  return { person: data, error: error?.message, isLoading: isLoading || (digits !== null && !isCurrent) }
 }
 
 export function useDebounced<T>(value: T, delay = 250): T {

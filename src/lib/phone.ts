@@ -22,6 +22,11 @@ export function normalizePhone(input: string): string | null {
   return /^[1-9]\d{7,14}$/.test(digits) ? digits : null
 }
 
+/** Whether someone has finished typing. Bangladeshi numbers have a fixed length; for others there is no telling. */
+export function isCompletePhone(digits: string): boolean {
+  return !digits.startsWith("880") || /^8801[3-9]\d{8}$/.test(digits)
+}
+
 export function formatPhone(digits: string): string {
   const local = digits.match(/^880(1\d{3})(\d{6})$/)
   return local ? `+880 ${local[1]}-${local[2]}` : `+${digits}`

@@ -13,6 +13,7 @@ import { WaConversationModel, type WaConversation } from "@/model/wa-conversatio
 import { WaMessageModel, type WaMessage } from "@/model/wa-message-model"
 import { dbConnect } from "@/service/mongo"
 import { listNumbers } from "@/service/whatsapp/numbers"
+import { photoPath } from "@/service/whatsapp/profiles"
 
 import { describeActivity } from "@/lib/activity-text"
 import type { ChatEvent, ConversationItem, InboxFilter, InboxSummary, MessageItem, Page, Teammate } from "./types"
@@ -33,6 +34,7 @@ export function toConversationItem(doc: WaConversation): ConversationItem {
     title: getTitle(doc),
     name: doc.name,
     whatsappName: doc.pushName,
+    photo: photoPath(doc),
     phone: doc.phone ?? null,
     email: doc.email,
     stage: (doc.stage as LeadStage | null) ?? null,

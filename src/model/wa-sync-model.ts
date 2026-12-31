@@ -23,6 +23,8 @@ const syncSchema = new Schema(
     /** Pull of recent messages: when it last ran, and up to which message time. */
     pulledAt: { type: Date, default: null },
     pulledUntil: { type: Date, default: null },
+    /** When to take over names and photos from the WhatsApp server again. */
+    contactsNextAt: { type: Date, default: null },
     /** Tell customers when their message was read (blue ticks). */
     sendReadReceipts: { type: Boolean, default: true },
     /** Inbox that new chats on this number start in. */

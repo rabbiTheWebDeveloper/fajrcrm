@@ -53,7 +53,7 @@ export function ContactPanel({ conversation, onChanged }: ContactPanelProps) {
   return (
     <div className="flex flex-col gap-6 p-4">
       <div className="flex flex-col items-center gap-2 pt-2 text-center">
-        <PersonAvatar name={conversation.name || conversation.whatsappName} className="size-16 text-xl" />
+        <PersonAvatar name={conversation.name || conversation.whatsappName} photo={conversation.photo} className="size-24 text-3xl" />
         <div className="max-w-full">
           <p className="text-lg font-semibold wrap-anywhere">{conversation.title}</p>
           {conversation.name && conversation.whatsappName && conversation.name !== conversation.whatsappName ? (

@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/session"
 import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
 
 import { listNumbers } from "./whatsapp/numbers"
+import { photoPath } from "./whatsapp/profiles"
 
 const PAGE = 50
 
@@ -16,6 +17,7 @@ const PAGE = 50
 export type PersonRow = {
   id: string
   name: string
+  photo: string | null
   /** Our number they write to. Null while there is only one. */
   via: string | null
   phone: string | null
@@ -58,6 +60,7 @@ export async function getPeople({ search, stage, leadsOnly, page }: PeopleFilter
     rows: docs.map((doc) => ({
       id: String(doc._id),
       name: doc.name || doc.pushName || (doc.phone ? formatPhone(doc.phone) : "Hidden number"),
+      photo: photoPath(doc),
       via: labels.has(doc.instance) ? (labels.size > 1 ? (labels.get(doc.instance) ?? null) : null) : "Removed number",
       phone: doc.phone ? formatPhone(doc.phone) : null,
       email: doc.email || null,

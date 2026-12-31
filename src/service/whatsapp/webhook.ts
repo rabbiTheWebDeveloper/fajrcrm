@@ -9,6 +9,7 @@ import { WaSyncModel } from "@/model/wa-sync-model"
 import { applyDelete, applyEdit, applyReadElsewhere, applyStatus, ingestMessages } from "./ingest"
 import { clientFor, findNumber } from "./numbers"
 import { cleanJid, isPhoneJid, parseStatus, type RawContact, type RawKey, type RawMessage } from "./parse"
+import { applyContact } from "./profiles"
 
 export type WebhookPayload = { event?: string; instance?: string; data?: unknown }
 
@@ -81,14 +82,7 @@ export async function handleWebhook({ event = "", instance = "", data }: Webhook
       break
 
     case "contacts.update":
-      for (const contact of asList<RawContact>(data)) {
-        if (!contact.remoteJid || !contact.pushName) continue
-        const updated = await WaConversationModel.findOneAndUpdate(
-          { instance, jids: cleanJid(contact.remoteJid), pushName: "" },
-          { $set: { pushName: contact.pushName.trim() } }
-        ).lean()
-        changed.push(updated?._id ?? null)
-      }
+      for (const contact of asList<RawContact>(data)) changed.push(await applyContact(instance, contact))
       break
 
     case "connection.update": {

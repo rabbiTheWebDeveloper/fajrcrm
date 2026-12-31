@@ -16,6 +16,8 @@ export type ConversationItem = {
   title: string
   name: string
   whatsappName: string
+  /** Address of their WhatsApp photo. Null when there is none to see. */
+  photo: string | null
   /** Null while WhatsApp hides the number. */
   phone: string | null
   email: string
@@ -34,6 +36,15 @@ export type ConversationItem = {
     status: MessageStatus | null
     sentByName: string | null
   } | null
+}
+
+/** Who is behind a number someone wants to write to. */
+export type PersonPreview = {
+  phone: string
+  name: string | null
+  photo: string | null
+  /** The chat we already have with them on this number. */
+  chatId: string | null
 }
 
 type MessageMedia = {

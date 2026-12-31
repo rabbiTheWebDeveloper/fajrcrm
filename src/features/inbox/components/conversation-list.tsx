@@ -1,6 +1,6 @@
 "use client"
 
-import { InboxIcon, SearchIcon, SearchXIcon, XIcon } from "lucide-react"
+import { InboxIcon, MessageCirclePlusIcon, SearchIcon, SearchXIcon, XIcon } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 
@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner"
 import { inboxLabels, type InboxView } from "@/config/crm"
 import { useInboxSummary } from "@/hooks/use-inbox-summary"
+import { formatPhone, isCompletePhone, normalizePhone } from "@/lib/phone"
 import { cn } from "@/lib/utils"
 
 import { useConversations, useDebounced, useNumberLabel } from "../hooks"
@@ -18,7 +19,6 @@ import type { ConversationItem, InboxFilter } from "../types"
 import { ConversationRow } from "./conversation-row"
 import { ConversationListSkeleton } from "./inbox-skeleton"
 import { InboxSwitcher } from "./inbox-switcher"
-import { NewChatDialog } from "./new-chat-dialog"
 
 const filters: { value: InboxFilter; label: string; empty: string }[] = [
   { value: "all", label: "All", empty: "New WhatsApp messages show up here." },
@@ -46,10 +46,12 @@ type ConversationListProps = {
   inboxes: InboxView[]
   openId: string | null
   onOpen: (id: string) => void
+  /** Opens the form for a new chat, with this number filled in. */
+  onNewChat: (phone: string) => void
   canManageNumbers: boolean
 }
 
-export function ConversationList({ view, inboxes, openId, onOpen, canManageNumbers }: ConversationListProps) {
+export function ConversationList({ view, inboxes, openId, onOpen, onNewChat, canManageNumbers }: ConversationListProps) {
   const [filter, setFilter] = useState<InboxFilter>("all")
   const [query, setQuery] = useState("")
   const search = useDebounced(query.trim())
@@ -61,13 +63,16 @@ export function ConversationList({ view, inboxes, openId, onOpen, canManageNumbe
   const numberLabel = useNumberLabel()
   const list = useConversations(view, filter, search, numberId)
   const active = filters.find((item) => item.value === filter) ?? filters[0]
+  const typed = normalizePhone(search)
+  const searchedPhone = typed && isCompletePhone(typed) ? typed : null
   const unread = view ? summary?.unreadByInbox[view] : summary?.unreadChats
 
-  function getNote({ category, numberId: chatNumberId }: ConversationItem): string {
+  function getNote({ category, numberId: chatNumberId, title, phone }: ConversationItem): string {
     // Search looks beyond this inbox, so there the inbox is worth saying even inside one.
     const inbox = category && inboxes.length > 1 && (search || !view) ? inboxLabels[category] : null
     const via = numberId && !search ? null : numberLabel(chatNumberId)
-    return [inbox, via ? `On ${via}` : null].filter(Boolean).join(" · ")
+    const number = phone && formatPhone(phone)
+    return [number === title ? null : number, inbox, via ? `On ${via}` : null].filter(Boolean).join(" · ")
   }
 
   return (
@@ -75,7 +80,10 @@ export function ConversationList({ view, inboxes, openId, onOpen, canManageNumbe
       <div className="flex flex-col gap-2 border-b p-3">
         <div className="flex items-center justify-between gap-2">
           <InboxSwitcher view={view} inboxes={inboxes} />
-          <NewChatDialog category={view === "unsorted" ? null : view} onStarted={onOpen} />
+          <Button className="shrink-0" onClick={() => onNewChat("")}>
+            <MessageCirclePlusIcon />
+            New chat
+          </Button>
         </div>
         <div className="relative">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -166,6 +174,14 @@ export function ConversationList({ view, inboxes, openId, onOpen, canManageNumbe
                 {search ? "Search looks at names, numbers and emails." : filter === "all" && view ? emptyInbox[view] : active.empty}
               </EmptyDescription>
             </EmptyHeader>
+            {searchedPhone ? (
+              <EmptyContent>
+                <Button onClick={() => onNewChat(`+${searchedPhone}`)}>
+                  <MessageCirclePlusIcon />
+                  Message {formatPhone(searchedPhone)}
+                </Button>
+              </EmptyContent>
+            ) : null}
             {!search && filter === "all" && !view && canManageNumbers && summary && !summary.imported ? (
               <EmptyContent>
                 <Button asChild variant="outline">

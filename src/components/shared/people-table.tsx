@@ -1,5 +1,6 @@
 import Link from "next/link"
 
+import { PersonAvatar } from "@/components/shared/person-avatar"
 import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -28,9 +29,17 @@ export function PeopleTable({ rows }: { rows: PersonRow[] }) {
           {rows.map((person) => (
             <TableRow key={person.id}>
               <TableCell className="max-w-60">
-                <Link href={`/inbox?chat=${person.id}`} className="block truncate font-medium text-link hover:underline">
-                  {person.name}
-                </Link>
+                <div className="flex items-center gap-3">
+                  <PersonAvatar name={person.name === person.phone ? "" : person.name} photo={person.photo} className="size-10" />
+                  <div className="min-w-0">
+                    <Link href={`/inbox?chat=${person.id}`} className="block truncate font-medium text-link hover:underline">
+                      {person.name}
+                    </Link>
+                    {person.phone && person.phone !== person.name ? (
+                      <span className="block truncate text-sm text-muted-foreground tabular-nums sm:hidden">{person.phone}</span>
+                    ) : null}
+                  </div>
+                </div>
               </TableCell>
               <TableCell className="tabular-nums max-sm:hidden">{person.phone ?? "Hidden"}</TableCell>
               {showVia ? <TableCell className="max-w-40 truncate max-lg:hidden">{person.via ?? "—"}</TableCell> : null}

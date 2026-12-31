@@ -70,6 +70,10 @@ Leads are kept in the ERP, not here. `src/service/erp.ts` calls its `/api/crm/le
 
 ## How messages travel
 
+- **People:** `src/service/whatsapp/profiles.ts` keeps names and photos current. It takes what the server already knows from
+  its contact list (twice a day), and asks WhatsApp for the remaining photos slowly, as WhatsApp restricts numbers that ask
+  about many people. Photo links expire, so browsers load photos through `/api/inbox/conversations/[id]/photo`.
+- **New chats:** `/inbox?new=<number>` opens the form with a number filled in; any page can link to it.
 - **In:** Evolution calls `/api/webhooks/evolution`, or `src/service/whatsapp/sync.ts` pulls. Both end in `ingest.ts`,
   which stores each message once.
 - **Out:** the message is saved with the sender's name first, then sent. A failed one keeps its reason and can be resent.

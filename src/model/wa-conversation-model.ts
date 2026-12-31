@@ -24,6 +24,10 @@ const conversationSchema = new Schema(
     /** Name given by the team. Wins over the WhatsApp name. */
     name: { type: String, trim: true, default: "" },
     pushName: { type: String, trim: true, default: "" },
+    /** WhatsApp's link to their photo, which works for some days. Empty when there is none to see. */
+    photoUrl: { type: String, default: "" },
+    /** When to ask WhatsApp for the photo again. Null: not asked yet. */
+    photoNextAt: { type: Date, default: null },
     email: { type: String, trim: true, lowercase: true, default: "" },
     stage: { type: String, enum: [...leadStages, null], default: null },
     /** Which inbox it is in. Null until someone sorts it, or its number does. */

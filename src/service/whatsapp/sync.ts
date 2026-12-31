@@ -10,6 +10,7 @@ import type { EvolutionClient } from "./evolution"
 import { ingestMessages } from "./ingest"
 import { clientFor, listNumbers } from "./numbers"
 import { cleanJid, type RawMessage } from "./parse"
+import { refreshProfiles, syncContacts } from "./profiles"
 
 const MINUTE = 60_000
 const PULL_PAGE = 100
@@ -74,6 +75,9 @@ async function pullNumber(current: WaSync): Promise<void> {
   if (conversationIds.length > 0) {
     await publishChange({ conversationIds: conversationIds.length > 50 ? [] : conversationIds })
   }
+
+  // Around fifteen photos a minute, whichever interval applies.
+  if (state === "open") await refreshProfiles(client, interval === MINUTE ? 15 : 2)
 }
 
 export type ImportProgress = { page: number; pages: number; done: boolean; messages: number }
@@ -91,18 +95,7 @@ export async function importPage(instance: string, page: number): Promise<Import
 
 async function finishImport(client: EvolutionClient): Promise<void> {
   const { instance } = client
-  const contacts = (await client.findContacts()).filter((contact) => contact.remoteJid && contact.pushName?.trim())
-  if (contacts.length > 0) {
-    await WaConversationModel.bulkWrite(
-      contacts.map((contact) => ({
-        updateOne: {
-          filter: { instance, jids: cleanJid(contact.remoteJid as string), pushName: "" },
-          update: { $set: { pushName: (contact.pushName as string).trim() } },
-        },
-      })),
-      { ordered: false }
-    )
-  }
+  await syncContacts(client)
 
   // Take over what is still unread on the phone, but only messages nobody has answered since.
   for (const chat of (await client.findChats()).filter((item) => (item.unreadCount ?? 0) > 0)) {
