@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto"
 
 import bcrypt from "bcryptjs"
 import { redirect } from "next/navigation"
+import { after } from "next/server"
 import { z } from "zod"
 
 import { clearAttempts, takeAttempt } from "@/lib/rate-limit"
@@ -19,10 +20,12 @@ import {
 } from "@/lib/session"
 import { UserModel } from "@/model/user-model"
 import { logActivity } from "@/service/activity"
+import { isMailReady, sendPasswordChanged, sendResetCode } from "@/service/mail"
 import { dbConnect } from "@/service/mongo"
 
 import { newPasswordSchema } from "@/lib/password"
 import { hasUsers } from "./queries"
+import { createResetCode, RESET_CODE_MINUTES, takeResetCode } from "./reset-code"
 
 export type FormState = {
   error?: string
@@ -44,6 +47,8 @@ const field = (form: FormData, name: string) => {
 /** Only paths inside the CRM, so a crafted link can't send someone elsewhere after signing in. */
 const safePath = (path: string) => (/^\/(?![/\\])[^\\\s]*$/.test(path) ? path : "/inbox")
 
+const loginKey = (email: string) => `crm-login:${createHash("sha256").update(email).digest("hex")}`
+
 export async function signIn(_previous: FormState, form: FormData): Promise<FormState> {
   const email = field(form, "email").trim().toLowerCase()
   const password = field(form, "password")
@@ -56,7 +61,7 @@ export async function signIn(_previous: FormState, form: FormData): Promise<Form
   }
 
   const ip = await getClientIp()
-  const emailKey = `crm-login:${createHash("sha256").update(email).digest("hex")}`
+  const emailKey = loginKey(email)
   const allowed = (await takeAttempt(emailKey, 8, 15 * MINUTE)) && (await takeAttempt(`crm-login-ip:${ip}`, 40, 15 * MINUTE))
   if (!allowed) return { values, error: "Too many attempts. Wait 15 minutes, then try again." }
 
@@ -71,6 +76,85 @@ export async function signIn(_previous: FormState, form: FormData): Promise<Form
   await UserModel.updateOne({ _id: user._id }, { $set: { lastLogin: new Date() } })
   await logActivity({ type: "auth.login", user: { id: String(user._id), name: user.fullName } })
   redirect(safePath(field(form, "from")))
+}
+
+export type ResetRequestState = FormState & {
+  /** The email the last code was for. Set even when there is no such account. */
+  sentTo?: string
+  /** Changes with every code, so the page can say that a new one is on its way. */
+  sentAt?: number
+}
+
+/** Emails a code to someone who forgot their password. The answer never tells whether the email has an account. */
+export async function requestResetCode(previous: ResetRequestState, form: FormData): Promise<ResetRequestState> {
+  const email = field(form, "email").trim().toLowerCase()
+  const values = { email }
+  const keep = { values, sentTo: previous.sentTo, sentAt: previous.sentAt }
+  if (!z.email().safeParse(email).success) return { ...keep, fields: { email: "Enter an email like name@example.com." } }
+  if (!isMailReady()) return { ...keep, error: "The CRM can't send email yet. Ask a super admin to set a new password for you." }
+
+  const emailHash = createHash("sha256").update(email).digest("hex")
+  if (!(await takeAttempt(`crm-reset-wait:${emailHash}`, 1, MINUTE))) {
+    return { ...keep, error: "A code was sent less than a minute ago. Wait a moment before you ask for another one." }
+  }
+  const allowed =
+    (await takeAttempt(`crm-reset-ip:${await getClientIp()}`, 20, 60 * MINUTE)) &&
+    (await takeAttempt(`crm-reset:${emailHash}`, 5, 60 * MINUTE))
+  if (!allowed) return { ...keep, error: "Too many codes. Wait an hour, or ask a super admin to set a new password for you." }
+
+  // Done after answering: otherwise the time it takes would tell whether there is an account.
+  after(async () => {
+    try {
+      await dbConnect()
+      const user = await UserModel.findOne({ email, isActive: true }).select("fullName").lean()
+      if (!user) return
+      const code = await createResetCode(String(user._id))
+      await sendResetCode({ to: email, name: user.fullName, code, minutes: RESET_CODE_MINUTES })
+    } catch (error) {
+      console.error("The password code could not be sent", error)
+    }
+  })
+  return { values, sentTo: email, sentAt: Date.now() }
+}
+
+/** Sets a new password with the emailed code, and signs in. */
+export async function resetPassword(_previous: FormState, form: FormData): Promise<FormState> {
+  const email = field(form, "email").trim().toLowerCase()
+  const code = field(form, "code").replace(/\s/g, "")
+  const next = newPasswordSchema.safeParse(field(form, "newPassword"))
+  const values = { code }
+  const isCode = /^\d{6}$/.test(code)
+  // Checked first, so a password that is too short does not cost one of the tries.
+  if (!isCode || !next.success) {
+    return {
+      values,
+      fields: {
+        code: isCode ? undefined : "Enter the 6 digits from the email.",
+        newPassword: next.success ? undefined : next.error.issues[0].message,
+      },
+    }
+  }
+  if (!(await takeAttempt(`crm-reset-try-ip:${await getClientIp()}`, 40, 15 * MINUTE))) {
+    return { values, error: "Too many attempts. Wait 15 minutes, then try again." }
+  }
+
+  await dbConnect()
+  const user = await UserModel.findOne({ email, isActive: true }).select("fullName").lean()
+  if (!(await takeResetCode(user ? String(user._id) : null, code)) || !user) {
+    return { values, fields: { code: "This code is wrong or no longer works. Check it, or ask for a new one." } }
+  }
+
+  const id = String(user._id)
+  await UserModel.updateOne({ _id: id }, { $set: { password: await bcrypt.hash(next.data, 12) } })
+  await destroyUserSessions(id)
+  await clearAttempts(loginKey(email))
+  await createSession(id)
+  await UserModel.updateOne({ _id: id }, { $set: { lastLogin: new Date() } })
+  await logActivity({ type: "auth.reset", user: { id, name: user.fullName } })
+  after(() =>
+    sendPasswordChanged({ to: email, name: user.fullName }).catch((error) => console.error("The password notice could not be sent", error))
+  )
+  redirect("/inbox")
 }
 
 export async function signOut(): Promise<void> {

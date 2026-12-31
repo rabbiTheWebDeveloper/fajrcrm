@@ -17,6 +17,7 @@ import { formatPhone } from "@/lib/phone"
 
 import { useChatEvents, useTeammates } from "../hooks"
 import type { ConversationItem } from "../types"
+import { ChatLead } from "./chat-lead"
 
 type Changes = Partial<Pick<ConversationItem, "name" | "email" | "stage">> & { assignedTo?: string | null }
 type ContactPanelProps = { conversation: ConversationItem; onChanged: (conversation: ConversationItem) => void }
@@ -114,6 +115,7 @@ export function ContactPanel({ conversation, onChanged }: ContactPanelProps) {
         />
       </FieldGroup>
 
+      <ChatLead conversation={conversation} />
       <History conversationId={conversation.id} />
     </div>
   )

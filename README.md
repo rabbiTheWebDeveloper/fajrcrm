@@ -32,6 +32,9 @@ pnpm build
 | Activity log | | yes | yes |
 | Users, passwords, WhatsApp numbers | | | yes |
 
+Someone who forgot their password gets a 6-digit code by email (`/forgot-password`, needs `GMAIL_USER` and
+`GMAIL_APP_PASSWORD`). It works once, for 10 minutes and 5 tries. Without email, a super admin sets a new password.
+
 ## WhatsApp numbers
 
 Each number is one Evolution instance and one document in `wa_sync`. Chats and messages carry its name in `instance`, so
@@ -41,6 +44,16 @@ for one (`clientFor`); it also adds the number from `.env` and moves data from b
 - With `EVOLUTION_GLOBAL_KEY`, a super admin creates a number with a name and a QR code.
 - Without it, create the instance in Evolution and copy its name and token.
 - Tokens are stored encrypted. Removing a number keeps its chats readable.
+
+## Leads
+
+Leads are kept in the ERP, not here. `src/service/erp.ts` calls its `/api/crm/leads` routes with a shared key: set
+`ERP_API_URL` and `ERP_API_KEY` here, and the same key as `CRM_API_KEY` in the ERP. The key stays on the server.
+
+- Sources, statuses and the people in charge come from the ERP, so a new source there shows up here by itself.
+- A number that is already a lead is not added twice: the ERP notes on that lead that they applied again.
+- The teammate is matched to an ERP account by email, and becomes "added by" there.
+- A lead added from a chat also gets the stage "New" on that chat. The stages under "Chats by stage" are the CRM's own.
 
 ## How messages travel
 

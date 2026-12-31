@@ -3,6 +3,7 @@ import mongoose, { Schema, type InferSchemaType, type Model, type Types } from "
 const activityTypes = [
   "auth.login",
   "auth.logout",
+  "auth.reset",
   "messages.read",
   "message.sent",
   "message.failed",
@@ -11,6 +12,7 @@ const activityTypes = [
   "conversation.closed",
   "conversation.reopened",
   "contact.updated",
+  "lead.added",
   "team.added",
   "team.updated",
   "team.password",

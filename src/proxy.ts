@@ -18,5 +18,5 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   // API routes answer with 401 themselves, and must stay out of here so large uploads are not cut off.
-  matcher: ["/((?!api|login|setup|_next|.*\\..*).*)"],
+  matcher: ["/((?!api|login|forgot-password|setup|_next|.*\\..*).*)"],
 }

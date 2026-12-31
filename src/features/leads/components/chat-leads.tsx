@@ -8,22 +8,22 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { leadStageLabels, leadStages } from "@/config/crm"
 
-import { getLeads } from "../queries"
+import { getChatLeads } from "../queries"
 
-type LeadsTableProps = { searchParams: Promise<Record<string, string | string[] | undefined>> }
+type ChatLeadsProps = { searchParams: Promise<Record<string, string | string[] | undefined>> }
 
-export async function LeadsTable({ searchParams }: LeadsTableProps) {
+export async function ChatLeads({ searchParams }: ChatLeadsProps) {
   const params = await searchParams
   const stage = leadStages.find((item) => item === params.stage)
   const page = Math.max(1, Math.floor(Number(params.page)) || 1)
-  const { rows, pages } = await getLeads({ stage, page })
+  const { rows, pages } = await getChatLeads({ stage, page })
 
   return (
     <>
       <nav aria-label="Lead stage" className="flex flex-wrap gap-1">
         {[undefined, ...leadStages].map((item) => (
           <Button key={item ?? "all"} asChild variant={item === stage ? "secondary" : "ghost"}>
-            <Link href={item ? `/leads?stage=${item}` : "/leads"} aria-current={item === stage ? "page" : undefined}>
+            <Link href={item ? `/leads/chats?stage=${item}` : "/leads/chats"} aria-current={item === stage ? "page" : undefined}>
               {item ? leadStageLabels[item] : "All"}
             </Link>
           </Button>
@@ -34,15 +34,15 @@ export async function LeadsTable({ searchParams }: LeadsTableProps) {
       ) : (
         <EmptyState
           icon={UserPlusIcon}
-          title={stage ? `No leads in “${leadStageLabels[stage]}”` : "No leads yet"}
+          title={stage ? `No chats in “${leadStageLabels[stage]}”` : "No chats with a lead stage yet"}
           description="Open a chat in the inbox and pick a lead stage in the contact details."
         />
       )}
-      <PaginationLinks path="/leads" params={stage ? { stage } : {}} page={page} pages={pages} />
+      <PaginationLinks path="/leads/chats" params={stage ? { stage } : {}} page={page} pages={pages} />
     </>
   )
 }
 
-export function LeadsTableSkeleton() {
+export function ChatLeadsSkeleton() {
   return <Skeleton className="h-64 w-full rounded-xl" />
 }

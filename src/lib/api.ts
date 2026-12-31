@@ -4,6 +4,7 @@ import { connection } from "next/server"
 import { z } from "zod"
 
 import { getCurrentUser, type CurrentUser } from "@/lib/session"
+import { ErpError } from "@/service/erp"
 import { EvolutionError } from "@/service/whatsapp/evolution"
 
 /** An error whose message is meant for the person using the app. */
@@ -44,6 +45,7 @@ export async function withUser(
     return result instanceof Response ? result : Response.json(result ?? { ok: true })
   } catch (error) {
     if (error instanceof ApiError) return Response.json({ error: error.message }, { status: error.status })
+    if (error instanceof ErpError) return Response.json({ error: error.message }, { status: error.status })
     if (error instanceof EvolutionError) return Response.json({ error: error.message }, { status: 502 })
     if (error instanceof z.ZodError) {
       return Response.json({ error: error.issues[0]?.message ?? "Check what you entered." }, { status: 400 })

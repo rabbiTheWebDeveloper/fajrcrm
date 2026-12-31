@@ -10,6 +10,8 @@ export function describeActivity({ type, count, detail, conversationName }: Acti
       return "signed in"
     case "auth.logout":
       return "signed out"
+    case "auth.reset":
+      return "set a new password with an emailed code"
     case "messages.read":
       return `read ${count === 1 ? "1 message" : `${count ?? 0} messages`}${link("from")}`
     case "message.sent":
@@ -26,6 +28,8 @@ export function describeActivity({ type, count, detail, conversationName }: Acti
       return `reopened the chat${link("with")}`
     case "contact.updated":
       return `changed ${detail ?? "the details"}${link("of")}`
+    case "lead.added":
+      return detail ?? "added a lead"
     case "team.added":
       return `added ${detail ?? "someone"} to the team`
     case "team.updated":
@@ -48,7 +52,8 @@ export const activityGroups = {
     label: "Chat changes",
     types: ["conversation.assigned", "conversation.closed", "conversation.reopened", "contact.updated"],
   },
-  logins: { label: "Sign-ins", types: ["auth.login", "auth.logout"] },
+  leads: { label: "Leads", types: ["lead.added"] },
+  logins: { label: "Sign-ins", types: ["auth.login", "auth.logout", "auth.reset"] },
   settings: { label: "Team and settings", types: ["team.added", "team.updated", "team.password", "team.removed", "team.signedOut", "whatsapp.updated"] },
 } as const satisfies Record<string, { label: string; types: readonly ActivityType[] }>
 

@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { useActionState } from "react"
 
 import { FormError } from "@/components/shared/form-error"
@@ -38,7 +39,12 @@ export function LoginForm({ from }: { from: string }) {
           <SubmitButton pending={pending} size="lg" className="h-10">
             Sign in
           </SubmitButton>
-          <p className="text-sm text-muted-foreground">Forgot your password? Ask an admin to set a new one.</p>
+          <Link
+            href="/forgot-password"
+            className="w-fit self-center rounded-sm text-sm text-link outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            Forgot your password?
+          </Link>
         </FieldGroup>
       </form>
     </AuthCard>
