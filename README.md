@@ -45,6 +45,15 @@ for one (`clientFor`); it also adds the number from `.env` and moves data from b
 - Without it, create the instance in Evolution and copy its name and token.
 - Tokens are stored encrypted. Removing a number keeps its chats readable.
 
+## Inboxes
+
+`/inbox` shows every chat; `/inbox/new-sales`, `/inbox/after-sales`, `/inbox/teacher-development` and `/inbox/unsorted`
+show one part of it. The list is `inboxCategories` in `src/config/crm.ts`.
+
+- A chat has one `category`. Teammates change it under "Inbox" in the contact details, and Activity records it.
+- A super admin can give each WhatsApp number an inbox for its new chats, and move its unsorted chats there at once.
+- Everyone sees every inbox. Search looks in all of them.
+
 ## Leads
 
 Leads are kept in the ERP, not here. `src/service/erp.ts` calls its `/api/crm/leads` routes with a shared key: set

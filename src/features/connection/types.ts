@@ -1,3 +1,5 @@
+import type { InboxCategory } from "@/config/crm"
+
 export type ConnectionStatus = {
   state: "open" | "connecting" | "close" | "unreachable"
   /** Why WhatsApp can't be reached, in plain words. */
@@ -11,6 +13,10 @@ export type ConnectionStatus = {
     lastCallAt: string | null
   }
   sendReadReceipts: boolean
+  /** Inbox that new chats on this number start in. */
+  category: InboxCategory | null
+  /** Chats on this number that are in no inbox yet. */
+  unsortedChats: number
   importedAt: string | null
   importedMessages: number
 }

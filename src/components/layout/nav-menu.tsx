@@ -8,6 +8,9 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   useSidebar,
 } from "@/components/ui/sidebar"
 import type { NavItem } from "@/config/navigation"
@@ -24,14 +27,47 @@ function UnreadBadge() {
   )
 }
 
-export function NavMenu({ items }: { items: NavItem[] }) {
-  const pathname = usePathname()
+/** The inboxes below "Inbox", each with its own unread count. */
+function SubMenu({ items, pathname }: { items: NonNullable<NavItem["items"]>; pathname: string }) {
+  const { data } = useInboxSummary()
   const { setOpenMobile } = useSidebar()
 
   return (
+    <SidebarMenuSub className="mr-0 pr-0">
+      {items.map(({ title, href, view }) => {
+        const isActive = pathname === href
+        const unread = data?.unreadByInbox[view] ?? 0
+        return (
+          <SidebarMenuSubItem key={href}>
+            <SidebarMenuSubButton asChild isActive={isActive}>
+              <Link href={href} aria-current={isActive ? "page" : undefined} onClick={() => setOpenMobile(false)}>
+                <span className="min-w-0 flex-1 truncate">{title}</span>
+                {unread > 0 ? (
+                  <span className="shrink-0 text-xs font-medium tabular-nums">
+                    {unread > 99 ? "99+" : unread}
+                    <span className="sr-only"> unread chats</span>
+                  </span>
+                ) : null}
+              </Link>
+            </SidebarMenuSubButton>
+          </SidebarMenuSubItem>
+        )
+      })}
+    </SidebarMenuSub>
+  )
+}
+
+export function NavMenu({ items }: { items: NavItem[] }) {
+  const pathname = usePathname()
+  const { setOpenMobile, state, isMobile } = useSidebar()
+  // The narrow sidebar shows icons only, so there the icon also stands for the pages below it.
+  const showsSubItems = isMobile || state === "expanded"
+
+  return (
     <SidebarMenu>
-      {items.map(({ title, href, icon: Icon }) => {
-        const isActive = pathname === href || pathname.startsWith(`${href}/`)
+      {items.map(({ title, href, icon: Icon, items: subItems }) => {
+        const isBelow = pathname.startsWith(`${href}/`) && !(subItems && showsSubItems)
+        const isActive = pathname === href || isBelow
 
         return (
           <SidebarMenuItem key={href}>
@@ -46,6 +82,7 @@ export function NavMenu({ items }: { items: NavItem[] }) {
               </Link>
             </SidebarMenuButton>
             {href === "/inbox" ? <UnreadBadge /> : null}
+            {subItems ? <SubMenu items={subItems} pathname={pathname} /> : null}
           </SidebarMenuItem>
         )
       })}

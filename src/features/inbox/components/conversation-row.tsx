@@ -1,5 +1,6 @@
 "use client"
 
+import { usePathname } from "next/navigation"
 import { memo } from "react"
 
 import { PersonAvatar } from "@/components/shared/person-avatar"
@@ -12,20 +13,21 @@ import { StatusTicks } from "./status-ticks"
 
 type ConversationRowProps = {
   conversation: ConversationItem
-  /** Name of our number, when there are several. */
-  via: string | null
+  /** Where the chat is, when the list does not already say so. */
+  note: string | null
   isOpen: boolean
   onOpen: (id: string) => void
 }
 
-export const ConversationRow = memo(function ConversationRow({ conversation, via, isOpen, onOpen }: ConversationRowProps) {
+export const ConversationRow = memo(function ConversationRow({ conversation, note, isOpen, onOpen }: ConversationRowProps) {
   const { title, lastMessage, lastMessageAt, unreadCount, assignedTo } = conversation
   const preview = lastMessage ? getPreview(lastMessage) : null
+  const pathname = usePathname()
   const isUnread = unreadCount > 0
 
   return (
     <a
-      href={`/inbox?chat=${conversation.id}`}
+      href={`${pathname}?chat=${conversation.id}`}
       aria-current={isOpen ? "true" : undefined}
       onClick={(event) => {
         // Let the browser handle opening in a new tab.
@@ -71,7 +73,7 @@ export const ConversationRow = memo(function ConversationRow({ conversation, via
             </span>
           ) : null}
         </span>
-        {via ? <span className="truncate text-xs text-muted-foreground">On {via}</span> : null}
+        {note ? <span className="truncate text-xs text-muted-foreground">{note}</span> : null}
       </span>
     </a>
   )

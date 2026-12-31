@@ -22,6 +22,8 @@ export function describeActivity({ type, count, detail, conversationName }: Acti
       return `added a note${link("about")}`
     case "conversation.assigned":
       return detail ? `assigned${conversationName ? ` ${conversationName}` : " this chat"} to ${detail}` : `removed the assignment${link("of")}`
+    case "conversation.moved":
+      return `moved ${conversationName ?? "this chat"} to ${detail ?? "another inbox"}`
     case "conversation.closed":
       return `closed the chat${link("with")}`
     case "conversation.reopened":
@@ -50,7 +52,7 @@ export const activityGroups = {
   sent: { label: "Sending", types: ["message.sent", "message.failed", "note.added"] },
   chats: {
     label: "Chat changes",
-    types: ["conversation.assigned", "conversation.closed", "conversation.reopened", "contact.updated"],
+    types: ["conversation.assigned", "conversation.moved", "conversation.closed", "conversation.reopened", "contact.updated"],
   },
   leads: { label: "Leads", types: ["lead.added"] },
   logins: { label: "Sign-ins", types: ["auth.login", "auth.logout", "auth.reset"] },

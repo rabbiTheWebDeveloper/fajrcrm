@@ -17,12 +17,19 @@ import {
 } from "@/components/ui/dialog"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { inboxLabels, type InboxCategory } from "@/config/crm"
 import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { sendJson } from "@/lib/fetcher"
 
 import type { ConversationItem } from "../types"
 
-export function NewChatDialog({ onStarted }: { onStarted: (id: string) => void }) {
+type NewChatDialogProps = {
+  /** Inbox the new chat goes to. Null leaves that to the number. */
+  category: InboxCategory | null
+  onStarted: (id: string) => void
+}
+
+export function NewChatDialog({ category, onStarted }: NewChatDialogProps) {
   const [open, setOpen] = useState(false)
   const [error, setError] = useState<string>()
   const [pending, setPending] = useState(false)
@@ -40,6 +47,7 @@ export function NewChatDialog({ onStarted }: { onStarted: (id: string) => void }
         phone: form.get("phone"),
         name: form.get("name"),
         numberId: form.get("numberId") ?? undefined,
+        category: category ?? undefined,
       })
       setOpen(false)
       onStarted(chat.id)
@@ -67,7 +75,10 @@ export function NewChatDialog({ onStarted }: { onStarted: (id: string) => void }
         <form onSubmit={start} noValidate className="flex flex-col gap-4">
           <DialogHeader>
             <DialogTitle>New chat</DialogTitle>
-            <DialogDescription>Nothing is sent until you write a message.</DialogDescription>
+            <DialogDescription>
+              {category ? `A new contact goes to ${inboxLabels[category]}. ` : null}
+              Nothing is sent until you write a message.
+            </DialogDescription>
           </DialogHeader>
           <FieldGroup>
             <FormField

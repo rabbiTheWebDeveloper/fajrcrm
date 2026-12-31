@@ -11,15 +11,24 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
+import { inboxLabels, inboxViews, type InboxView } from "@/config/crm"
+
 export type NavItem = {
   title: string
   href: string
   icon: LucideIcon
+  /** Pages below this one, listed under it. */
+  items?: { title: string; href: string; view: InboxView }[]
 }
 
 export const mainNav: NavItem[] = [
   { title: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon },
-  { title: "Inbox", href: "/inbox", icon: InboxIcon },
+  {
+    title: "Inbox",
+    href: "/inbox",
+    icon: InboxIcon,
+    items: inboxViews.map((view) => ({ title: inboxLabels[view], href: `/inbox/${view}`, view })),
+  },
   { title: "Leads", href: "/leads", icon: UserPlusIcon },
   { title: "Contacts", href: "/contacts", icon: ContactIcon },
   { title: "Deals", href: "/deals", icon: BriefcaseIcon },

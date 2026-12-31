@@ -1,6 +1,8 @@
 import "server-only"
 
+import type { InboxCategory } from "@/config/crm"
 import { requireSuperAdmin } from "@/lib/session"
+import { WaConversationModel } from "@/model/wa-conversation-model"
 import { EvolutionError } from "@/service/whatsapp/evolution"
 import { clientFor, getNumber, listNumbers } from "@/service/whatsapp/numbers"
 
@@ -31,10 +33,11 @@ function explain(error: unknown): string {
 
 export async function getConnectionStatus(numberId: string): Promise<ConnectionStatus> {
   const [number, client] = await Promise.all([getNumber(numberId), clientFor(numberId)])
-  const [state, profile, webhook] = await Promise.all([
+  const [state, profile, webhook, unsortedChats] = await Promise.all([
     client.getState().catch((error: unknown) => ({ error })),
     client.getProfile().catch(() => null),
     client.getWebhook().catch(() => null),
+    WaConversationModel.countDocuments({ instance: numberId, category: null }),
   ])
   const failed = typeof state === "object"
   const expectedUrl = getWebhookUrl()
@@ -51,6 +54,8 @@ export async function getConnectionStatus(numberId: string): Promise<ConnectionS
       lastCallAt: number.lastWebhookAt?.toISOString() ?? null,
     },
     sendReadReceipts: number.sendReadReceipts,
+    category: (number.category as InboxCategory | null) ?? null,
+    unsortedChats,
     importedAt: number.importedAt?.toISOString() ?? null,
     importedMessages: number.importedMessages,
   }

@@ -2,7 +2,7 @@ import "server-only"
 
 import type { QueryFilter } from "mongoose"
 
-import type { LeadStage } from "@/config/crm"
+import { inboxViews, type InboxCategory, type InboxView, type LeadStage } from "@/config/crm"
 import { ApiError } from "@/lib/api"
 import { formatPhone, normalizePhone } from "@/lib/phone"
 import type { CurrentUser } from "@/lib/session"
@@ -35,6 +35,7 @@ export function toConversationItem(doc: WaConversation): ConversationItem {
     phone: doc.phone ?? null,
     email: doc.email,
     stage: (doc.stage as LeadStage | null) ?? null,
+    category: (doc.category as InboxCategory | null) ?? null,
     status: doc.status,
     assignedTo: doc.assignedTo ? { id: String(doc.assignedTo.user), name: doc.assignedTo.name } : null,
     unreadCount: doc.unreadCount,
@@ -94,12 +95,18 @@ const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$
 
 export async function getConversations(
   user: CurrentUser,
-  { filter, search, number, cursor }: { filter: InboxFilter; search: string; number: string | null; cursor: string | null }
+  {
+    view,
+    filter,
+    search,
+    number,
+    cursor,
+  }: { view: InboxView | null; filter: InboxFilter; search: string; number: string | null; cursor: string | null }
 ): Promise<Page<ConversationItem>> {
   await dbConnect()
   const conditions: QueryFilter<WaConversation>[] = []
 
-  // A search looks everywhere, so nobody misses a chat because of the tab or number they are on.
+  // A search looks everywhere, so nobody misses a chat because of the inbox, tab or number they are on.
   if (search) {
     const pattern = new RegExp(escapeRegex(search), "i")
     const digits = normalizePhone(search) ?? search.replace(/\D/g, "").replace(/^0+/, "")
@@ -113,6 +120,7 @@ export async function getConversations(
     })
   } else {
     conditions.push({ status: filter === "closed" ? "closed" : "open" })
+    if (view) conditions.push({ category: view === "unsorted" ? null : view })
     if (filter === "unread") conditions.push({ unreadCount: { $gt: 0 } })
     if (filter === "waiting") conditions.push({ "lastMessage.direction": "in" })
     if (number) conditions.push({ instance: number })
@@ -166,8 +174,14 @@ export async function getMessages(conversationId: string, cursor: string | null)
 
 export async function getSummary(): Promise<InboxSummary> {
   const numbers = await listNumbers()
+  const unread = await WaConversationModel.aggregate<{ _id: InboxCategory | null; count: number }>([
+    { $match: { status: "open", unreadCount: { $gt: 0 } } },
+    { $group: { _id: { $ifNull: ["$category", null] }, count: { $sum: 1 } } },
+  ])
+  const countOf = (view: InboxView) => unread.find((item) => (item._id ?? "unsorted") === view)?.count ?? 0
   return {
-    unreadChats: await WaConversationModel.countDocuments({ status: "open", unreadCount: { $gt: 0 } }),
+    unreadChats: unread.reduce((sum, item) => sum + item.count, 0),
+    unreadByInbox: Object.fromEntries(inboxViews.map((view) => [view, countOf(view)])) as Record<InboxView, number>,
     numbers: numbers.map(({ _id, label, state }) => ({ id: _id, label, state })),
     imported: numbers.some((number) => number.importedAt),
   }

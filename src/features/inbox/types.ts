@@ -1,4 +1,4 @@
-import type { LeadStage } from "@/config/crm"
+import type { InboxCategory, InboxView, LeadStage } from "@/config/crm"
 import type { MessageStatus, MessageType } from "@/service/whatsapp/parse"
 
 export type { MessageStatus, MessageType }
@@ -18,6 +18,8 @@ export type ConversationItem = {
   phone: string | null
   email: string
   stage: LeadStage | null
+  /** Null while nobody has sorted it. */
+  category: InboxCategory | null
   status: "open" | "closed"
   assignedTo: Person | null
   unreadCount: number
@@ -74,6 +76,7 @@ export type InboxNumber = {
 
 export type InboxSummary = {
   unreadChats: number
+  unreadByInbox: Record<InboxView, number>
   numbers: InboxNumber[]
   /** Old messages have been copied from at least one number. */
   imported: boolean

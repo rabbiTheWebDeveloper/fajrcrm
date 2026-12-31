@@ -9,6 +9,7 @@ const activityTypes = [
   "message.failed",
   "note.added",
   "conversation.assigned",
+  "conversation.moved",
   "conversation.closed",
   "conversation.reopened",
   "contact.updated",

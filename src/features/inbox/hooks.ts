@@ -6,6 +6,7 @@ import useSWR from "swr"
 import useSWRInfinite from "swr/infinite"
 
 import { useInboxChanges, useRealtime } from "@/components/shared/realtime"
+import type { InboxView } from "@/config/crm"
 import { VIEWING_CHANNEL_PREFIX } from "@/config/realtime"
 import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { request } from "@/lib/fetcher"
@@ -54,12 +55,13 @@ export function useNumberLabel(): (numberId: string) => string | null {
   }
 }
 
-export function useConversations(filter: InboxFilter, search: string, numberId: string | null) {
+export function useConversations(view: InboxView | null, filter: InboxFilter, search: string, numberId: string | null) {
   const refreshInterval = useRefreshInterval()
   const result = useSWRInfinite(
     (_index: number, previous: Page<ConversationItem> | null) => {
       if (previous && !previous.nextCursor) return null
       const params = new URLSearchParams(search ? { q: search } : { filter })
+      if (view && !search) params.set("inbox", view)
       if (numberId && !search) params.set("number", numberId)
       if (previous?.nextCursor) params.set("cursor", previous.nextCursor)
       return `/api/inbox/conversations?${params}`

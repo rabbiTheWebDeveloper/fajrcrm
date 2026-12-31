@@ -10,7 +10,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { leadStageLabels, leadStages } from "@/config/crm"
+import { inboxCategories, inboxLabels, leadStageLabels, leadStages } from "@/config/crm"
 import { sendJson } from "@/lib/fetcher"
 import { formatDateTime } from "@/lib/format"
 import { formatPhone } from "@/lib/phone"
@@ -19,14 +19,14 @@ import { useChatEvents, useTeammates } from "../hooks"
 import type { ConversationItem } from "../types"
 import { ChatLead } from "./chat-lead"
 
-type Changes = Partial<Pick<ConversationItem, "name" | "email" | "stage">> & { assignedTo?: string | null }
+type Changes = Partial<Pick<ConversationItem, "name" | "email" | "stage" | "category">> & { assignedTo?: string | null }
 type ContactPanelProps = { conversation: ConversationItem; onChanged: (conversation: ConversationItem) => void }
 
 const NONE = "none"
 
 export function ContactPanel({ conversation, onChanged }: ContactPanelProps) {
   const { data: teammates } = useTeammates()
-  const { assignedTo, phone, stage } = conversation
+  const { assignedTo, category, phone, stage } = conversation
 
   async function save(changes: Changes): Promise<string | null> {
     try {
@@ -78,6 +78,18 @@ export function ContactPanel({ conversation, onChanged }: ContactPanelProps) {
       </div>
 
       <FieldGroup>
+        <ChoiceField
+          label="Inbox"
+          value={category ?? NONE}
+          options={[
+            { value: NONE, label: inboxLabels.unsorted },
+            ...inboxCategories.map((value) => ({ value, label: inboxLabels[value] })),
+          ]}
+          onChange={(value) => {
+            const next = inboxCategories.find((item) => item === value) ?? null
+            void saveChoice({ category: next }, `Moved to ${inboxLabels[next ?? "unsorted"]}`)
+          }}
+        />
         <ChoiceField
           label="Assigned to"
           value={assignedTo?.id ?? NONE}

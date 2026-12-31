@@ -6,9 +6,11 @@ import { revalidatePath } from "next/cache"
 import { after } from "next/server"
 import { z } from "zod"
 
+import { inboxCategories, inboxLabels, type InboxCategory } from "@/config/crm"
 import { publishChange } from "@/lib/realtime"
 import { seal } from "@/lib/secret-box"
 import { requireSuperAdmin } from "@/lib/session"
+import { WaConversationModel } from "@/model/wa-conversation-model"
 import { WaSyncModel } from "@/model/wa-sync-model"
 import { logActivity } from "@/service/activity"
 import { EvolutionClient, EvolutionError, evolutionServer, type ConnectionState } from "@/service/whatsapp/evolution"
@@ -252,6 +254,49 @@ export async function setReadReceipts(numberId: string, enabled: boolean): Promi
       detail: `turned read receipts ${enabled === true ? "on" : "off"} for ${number.label}`,
     })
     return { ok: true }
+  } catch (error) {
+    return fail(error)
+  }
+}
+
+/** Picks the inbox for new chats on this number. Chats that are already here stay where they are. */
+export async function setNumberCategory(numberId: string, category: InboxCategory | null): Promise<ActionResult> {
+  const user = await requireSuperAdmin()
+  const parsed = z.enum(inboxCategories).nullable().safeParse(category)
+  if (!parsed.success) return { ok: false, error: "Reload the page and try again." }
+  try {
+    const number = await getNumber(numberId)
+    await WaSyncModel.updateOne({ _id: numberId }, { $set: { category: parsed.data } })
+    await logActivity({
+      type: "whatsapp.updated",
+      user,
+      detail: `set the inbox for new chats on ${number.label} to ${inboxLabels[parsed.data ?? "unsorted"]}`,
+    })
+    return { ok: true }
+  } catch (error) {
+    return fail(error)
+  }
+}
+
+/** Moves the chats on this number that nobody has sorted yet to the number's own inbox. */
+export async function sortNumberChats(numberId: string): Promise<{ ok: true; moved: number } | { ok: false; error: string }> {
+  const user = await requireSuperAdmin()
+  try {
+    const number = await getNumber(numberId)
+    if (!number.category) return { ok: false, error: "Pick an inbox for this number first." }
+    const { modifiedCount: moved } = await WaConversationModel.updateMany(
+      { instance: numberId, category: null },
+      { $set: { category: number.category } }
+    )
+    if (moved > 0) {
+      await logActivity({
+        type: "whatsapp.updated",
+        user,
+        detail: `moved ${moved === 1 ? "1 chat" : `${moved} chats`} on ${number.label} to ${inboxLabels[number.category as InboxCategory]}`,
+      })
+      await announce()
+    }
+    return { ok: true, moved }
   } catch (error) {
     return fail(error)
   }

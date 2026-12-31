@@ -3,6 +3,7 @@
 import { MessagesSquareIcon } from "lucide-react"
 
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
+import type { InboxView } from "@/config/crm"
 import { cn } from "@/lib/utils"
 
 import { useOpenChat } from "../hooks"
@@ -12,7 +13,7 @@ import { Thread } from "./thread"
 
 export type InboxUser = { id: string; name: string; canManageNumbers: boolean }
 
-export function InboxScreen({ user }: { user: InboxUser }) {
+export function InboxScreen({ user, view }: { user: InboxUser; /** Null for all chats. */ view: InboxView | null }) {
   const { chatId, openChat } = useOpenChat()
 
   return (
@@ -24,7 +25,7 @@ export function InboxScreen({ user }: { user: InboxUser }) {
           aria-label="Chats"
           className={cn("w-full shrink-0 border-r bg-card md:block md:w-80 lg:w-90", chatId && "hidden")}
         >
-          <ConversationList openId={chatId} onOpen={openChat} canManageNumbers={user.canManageNumbers} />
+          <ConversationList view={view} openId={chatId} onOpen={openChat} canManageNumbers={user.canManageNumbers} />
         </section>
         <section aria-label="Open chat" className={cn("min-w-0 flex-1", !chatId && "hidden md:block")}>
           {chatId ? (

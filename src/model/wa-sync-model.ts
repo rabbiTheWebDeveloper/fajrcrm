@@ -1,5 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose"
 
+import { inboxCategories } from "@/config/crm"
+
 /** One document per WhatsApp number (an Evolution instance): name, token, connection state, sync progress, settings. */
 const syncSchema = new Schema(
   {
@@ -23,6 +25,8 @@ const syncSchema = new Schema(
     pulledUntil: { type: Date, default: null },
     /** Tell customers when their message was read (blue ticks). */
     sendReadReceipts: { type: Boolean, default: true },
+    /** Inbox that new chats on this number start in. */
+    category: { type: String, enum: [...inboxCategories, null], default: null },
     importedAt: { type: Date, default: null },
     importedMessages: { type: Number, default: 0 },
   },

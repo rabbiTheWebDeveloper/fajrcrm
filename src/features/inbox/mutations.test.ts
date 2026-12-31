@@ -12,6 +12,7 @@ import { EvolutionClient, EvolutionError } from "@/service/whatsapp/evolution"
 import { ingestMessages } from "@/service/whatsapp/ingest"
 import { setupTestDatabase } from "@/test/database"
 
+import { getConversations, getSummary } from "./queries"
 import { markRead, retryMessage, sendMessage, startConversation, updateConversation } from "./mutations"
 
 vi.mock("next/server", () => ({ after: (task: () => unknown) => void task() }))
@@ -180,5 +181,47 @@ describe("several numbers of ours", () => {
       error: "This WhatsApp number is no longer in the CRM.",
     })
     expect(sendText).not.toHaveBeenCalled()
+  })
+})
+
+describe("inboxes", () => {
+  const list = async (view: Parameters<typeof getConversations>[1]["view"], search = "") =>
+    (await getConversations(nadia, { view, filter: "all", search, number: null, cursor: null })).items.map((item) => item.id)
+
+  it("moves a chat, logs it once, and counts unread per inbox", async () => {
+    expect(await list("unsorted")).toEqual([chatId])
+    expect(await getSummary()).toMatchObject({ unreadChats: 1, unreadByInbox: { unsorted: 1, "after-sales": 0 } })
+
+    expect(await updateConversation(nadia, chatId, { category: "after-sales" })).toMatchObject({ category: "after-sales" })
+    await updateConversation(nadia, chatId, { category: "after-sales" })
+    expect(await CrmActivityModel.find({ type: "conversation.moved" }).lean()).toMatchObject([{ userName: "Nadia", detail: "After sales" }])
+
+    expect([await list("after-sales"), await list(null), await list("unsorted"), await list("new-sales")]).toEqual([[chatId], [chatId], [], []])
+    expect(await list("new-sales", "Karim")).toEqual([chatId])
+    expect(await getSummary()).toMatchObject({ unreadChats: 1, unreadByInbox: { unsorted: 0, "after-sales": 1 } })
+    await expect(updateConversation(nadia, chatId, { category: "other" })).rejects.toThrow()
+  })
+
+  it("treats chats from before there were inboxes as not sorted", async () => {
+    await WaConversationModel.collection.updateMany({}, { $unset: { category: "" } })
+    expect(await list("unsorted")).toEqual([chatId])
+    expect((await getSummary()).unreadByInbox.unsorted).toBe(1)
+  })
+
+  it("starts new chats in the inbox of their number, and leaves existing ones alone", async () => {
+    await WaSyncModel.updateOne({ _id: "sales" }, { $set: { category: "new-sales" } })
+    const write = (id: string, phone: string) =>
+      ingestMessages([{ key: { id, fromMe: false, remoteJid: `${phone}@s.whatsapp.net` }, message: { conversation: id }, messageTimestamp: T0 + 9 }], {
+        instance: "sales",
+        live: true,
+      })
+    await write("d", "8801700000001")
+    await write("e", "8801700000002")
+    expect((await WaConversationModel.find().sort({ phone: 1 }).lean()).map((chat) => chat.category)).toEqual([null, "new-sales"])
+
+    vi.spyOn(EvolutionClient.prototype, "checkNumber").mockImplementation(async (digits) => ({ exists: true, jid: `${digits}@s.whatsapp.net` }))
+    expect((await startConversation({ phone: "01700000003", category: "teacher-development" })).category).toBe("teacher-development")
+    expect((await startConversation({ phone: "01700000004" })).category).toBe("new-sales")
+    expect((await startConversation({ phone: "01700000002", category: "after-sales" })).category).toBe("new-sales")
   })
 })

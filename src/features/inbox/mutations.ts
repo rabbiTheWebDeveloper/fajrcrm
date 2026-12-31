@@ -3,7 +3,7 @@ import "server-only"
 import { after } from "next/server"
 import { z } from "zod"
 
-import { leadStageLabels, leadStages } from "@/config/crm"
+import { inboxCategories, inboxLabels, leadStageLabels, leadStages } from "@/config/crm"
 import { ApiError } from "@/lib/api"
 import { normalizePhone } from "@/lib/phone"
 import { publishChange } from "@/lib/realtime"
@@ -81,6 +81,7 @@ const changesSchema = z
     name: z.string().trim().max(120, "Use at most 120 characters for the name."),
     email: z.union([z.literal(""), z.email("Enter an email like name@example.com.")]),
     stage: z.enum(leadStages).nullable(),
+    category: z.enum(inboxCategories).nullable(),
     status: z.enum(["open", "closed"]),
     assignedTo: z.string().regex(/^[a-f\d]{24}$/i).nullable(),
   })
@@ -106,6 +107,10 @@ export async function updateConversation(user: CurrentUser, id: string, input: u
       type: "contact.updated",
       detail: changes.stage ? `the lead stage to ${leadStageLabels[changes.stage]}` : "the lead stage to none",
     })
+  }
+  if (changes.category !== undefined && changes.category !== (conversation.category ?? null)) {
+    set.category = changes.category
+    logs.push({ type: "conversation.moved", detail: inboxLabels[changes.category ?? "unsorted"] })
   }
   if (changes.status !== undefined && changes.status !== conversation.status) {
     set.status = changes.status
@@ -137,11 +142,13 @@ const newChatSchema = z.object({
   name: z.string().trim().max(120, "Use at most 120 characters for the name.").optional(),
   /** Which of our numbers to write from. */
   numberId: z.string().max(100).optional(),
+  /** Inbox to start it in. A chat that exists already stays where it is. */
+  category: z.enum(inboxCategories).optional(),
 })
 
 /** Opens the chat with someone on one of our numbers, creating it if this is the first contact. */
 export async function startConversation(input: unknown): Promise<ConversationItem> {
-  const { phone, name, numberId } = newChatSchema.parse(input)
+  const { phone, name, numberId, category } = newChatSchema.parse(input)
   const digits = normalizePhone(phone)
   if (!digits) throw new ApiError(400, "Enter a number like 01712345678 or +44 7911 123456.")
 
@@ -168,6 +175,7 @@ export async function startConversation(input: unknown): Promise<ConversationIte
       phone: jid.split("@")[0],
       name: name ?? "",
       pushName: check.name ?? "",
+      category: category ?? own.category ?? null,
       lastMessageAt: new Date(),
     })
     after(() => publishChange({ conversationIds: [String(created._id)] }))

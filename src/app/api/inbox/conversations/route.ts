@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server"
 
+import { toInboxView } from "@/config/crm"
 import { startConversation } from "@/features/inbox/mutations"
 import { getConversations } from "@/features/inbox/queries"
 import { inboxFilters, type InboxFilter } from "@/features/inbox/types"
@@ -10,6 +11,7 @@ export function GET(request: NextRequest) {
     const params = request.nextUrl.searchParams
     const filter = params.get("filter") as InboxFilter
     return getConversations(user, {
+      view: toInboxView(params.get("inbox")),
       filter: inboxFilters.includes(filter) ? filter : "all",
       search: (params.get("q") ?? "").trim().slice(0, 100),
       number: params.get("number")?.slice(0, 100) || null,

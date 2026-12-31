@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model, type Types } from "mongoose"
 
-import { leadStages } from "@/config/crm"
+import { inboxCategories, leadStages } from "@/config/crm"
 
 const personSchema = new Schema(
   { user: { type: Schema.Types.ObjectId, ref: "User", required: true }, name: { type: String, required: true } },
@@ -26,6 +26,8 @@ const conversationSchema = new Schema(
     pushName: { type: String, trim: true, default: "" },
     email: { type: String, trim: true, lowercase: true, default: "" },
     stage: { type: String, enum: [...leadStages, null], default: null },
+    /** Which inbox it is in. Null until someone sorts it, or its number does. */
+    category: { type: String, enum: [...inboxCategories, null], default: null },
     status: { type: String, enum: ["open", "closed"], default: "open" },
     assignedTo: { type: personSchema, default: null },
     lastMessage: {
@@ -67,6 +69,7 @@ conversationSchema.index({ instance: 1, jids: 1 }, { unique: true })
 conversationSchema.index({ instance: 1, lastMessageAt: -1 })
 conversationSchema.index({ lastMessageAt: -1, _id: -1 })
 conversationSchema.index({ status: 1, lastMessageAt: -1 })
+conversationSchema.index({ category: 1, status: 1, lastMessageAt: -1 })
 conversationSchema.index({ "assignedTo.user": 1, lastMessageAt: -1 })
 conversationSchema.index({ stage: 1, lastMessageAt: -1 })
 conversationSchema.index({ unreadCount: 1, lastMessageAt: -1 })

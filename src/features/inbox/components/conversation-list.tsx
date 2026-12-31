@@ -9,13 +9,15 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Spinner } from "@/components/ui/spinner"
+import { inboxLabels, type InboxView } from "@/config/crm"
 import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { cn } from "@/lib/utils"
 
 import { useConversations, useDebounced, useNumberLabel } from "../hooks"
-import type { InboxFilter } from "../types"
+import type { ConversationItem, InboxFilter } from "../types"
 import { ConversationRow } from "./conversation-row"
 import { ConversationListSkeleton } from "./inbox-skeleton"
+import { InboxSwitcher } from "./inbox-switcher"
 import { NewChatDialog } from "./new-chat-dialog"
 
 const filters: { value: InboxFilter; label: string; empty: string }[] = [
@@ -26,16 +28,26 @@ const filters: { value: InboxFilter; label: string; empty: string }[] = [
   { value: "closed", label: "Closed", empty: "Chats you close move here." },
 ]
 
+const MOVE_HINT = "Open a chat, then pick this inbox in its contact details to move it here."
+
+const emptyInbox: Record<InboxView, string> = {
+  "new-sales": MOVE_HINT,
+  "after-sales": MOVE_HINT,
+  "teacher-development": MOVE_HINT,
+  unsorted: "Every chat is in an inbox.",
+}
+
 /** Not a possible instance name: those have no spaces at the start. */
 const ALL_NUMBERS = " all"
 
 type ConversationListProps = {
+  view: InboxView | null
   openId: string | null
   onOpen: (id: string) => void
   canManageNumbers: boolean
 }
 
-export function ConversationList({ openId, onOpen, canManageNumbers }: ConversationListProps) {
+export function ConversationList({ view, openId, onOpen, canManageNumbers }: ConversationListProps) {
   const [filter, setFilter] = useState<InboxFilter>("all")
   const [query, setQuery] = useState("")
   const search = useDebounced(query.trim())
@@ -45,14 +57,25 @@ export function ConversationList({ openId, onOpen, canManageNumbers }: Conversat
   // A number that was removed meanwhile no longer filters anything.
   const numberId = numbers.some((number) => number.id === picked) ? picked : null
   const numberLabel = useNumberLabel()
-  const list = useConversations(filter, search, numberId)
+  const list = useConversations(view, filter, search, numberId)
   const active = filters.find((item) => item.value === filter) ?? filters[0]
+  const unread = view ? summary?.unreadByInbox[view] : summary?.unreadChats
+
+  function getNote({ category, numberId: chatNumberId }: ConversationItem): string {
+    // Search looks in every inbox, so there the inbox is worth saying even inside one.
+    const inbox = category && (search || !view) ? inboxLabels[category] : null
+    const via = numberId && !search ? null : numberLabel(chatNumberId)
+    return [inbox, via ? `On ${via}` : null].filter(Boolean).join(" · ")
+  }
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex flex-col gap-2 border-b p-3">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
+        <div className="flex items-center justify-between gap-2">
+          <InboxSwitcher view={view} />
+          <NewChatDialog category={view === "unsorted" ? null : view} onStarted={onOpen} />
+        </div>
+        <div className="relative">
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="text"
@@ -76,8 +99,6 @@ export function ConversationList({ openId, onOpen, canManageNumbers }: Conversat
                 <XIcon />
               </Button>
             ) : null}
-          </div>
-          <NewChatDialog onStarted={onOpen} />
         </div>
         {search ? null : (
           <div role="group" aria-label="Show" className="-mx-1 flex gap-0.5 overflow-x-auto px-1 [scrollbar-width:none]">
@@ -95,8 +116,8 @@ export function ConversationList({ openId, onOpen, canManageNumbers }: Conversat
                 )}
               >
                 {item.label}
-                {item.value === "unread" && summary?.unreadChats ? (
-                  <span className="tabular-nums"> {summary.unreadChats}</span>
+                {item.value === "unread" && unread ? (
+                  <span className="tabular-nums"> {unread}</span>
                 ) : null}
               </button>
             ))}
@@ -140,10 +161,10 @@ export function ConversationList({ openId, onOpen, canManageNumbers }: Conversat
               <EmptyMedia variant="icon">{search ? <SearchXIcon /> : <InboxIcon />}</EmptyMedia>
               <EmptyTitle>{search ? `Nothing found for “${search}”` : "No chats here"}</EmptyTitle>
               <EmptyDescription>
-                {search ? "Search looks at names, numbers and emails." : active.empty}
+                {search ? "Search looks at names, numbers and emails." : filter === "all" && view ? emptyInbox[view] : active.empty}
               </EmptyDescription>
             </EmptyHeader>
-            {!search && filter === "all" && canManageNumbers && summary && !summary.imported ? (
+            {!search && filter === "all" && !view && canManageNumbers && summary && !summary.imported ? (
               <EmptyContent>
                 <Button asChild variant="outline">
                   <Link href="/super-admin/whatsapp">{numbers.length > 0 ? "Import old chats" : "Connect WhatsApp"}</Link>
@@ -158,7 +179,7 @@ export function ConversationList({ openId, onOpen, canManageNumbers }: Conversat
                 <li key={conversation.id}>
                   <ConversationRow
                     conversation={conversation}
-                    via={numberId ? null : numberLabel(conversation.numberId)}
+                    note={getNote(conversation)}
                     isOpen={conversation.id === openId}
                     onOpen={onOpen}
                   />

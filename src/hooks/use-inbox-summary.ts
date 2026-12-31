@@ -3,10 +3,12 @@
 import useSWR from "swr"
 
 import { useInboxChanges, useRealtime } from "@/components/shared/realtime"
+import type { InboxView } from "@/config/crm"
 import { request } from "@/lib/fetcher"
 
 type InboxSummary = {
   unreadChats: number
+  unreadByInbox: Record<InboxView, number>
   numbers: { id: string; label: string; state: "open" | "connecting" | "close" | "unreachable" | "unknown" }[]
   imported: boolean
 }

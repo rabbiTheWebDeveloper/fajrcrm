@@ -7,14 +7,16 @@ import useSWR from "swr"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
+import { inboxCategories, inboxLabels } from "@/config/crm"
 import { request } from "@/lib/fetcher"
 import { formatDateTime } from "@/lib/format"
 import { formatPhone } from "@/lib/phone"
 
-import { enableWebhook, setReadReceipts } from "../actions"
+import { enableWebhook, setNumberCategory, setReadReceipts, sortNumberChats } from "../actions"
 import type { ConnectionStatus, NumberItem } from "../types"
 import { ImportHistory } from "./import-history"
 import { NumberMenu } from "./number-menu"
@@ -58,6 +60,7 @@ export function NumberCard({ number }: { number: NumberItem }) {
                 />
               }
             />
+            <InboxRow number={number} status={data} onChanged={refresh} />
             <ReceiptsRow number={number} status={data} onChanged={refresh} />
           </>
         ) : error ? (
@@ -162,6 +165,79 @@ function DeliveryRow({ number, status, onChanged }: StatusRowProps) {
         </Button>
       }
     />
+  )
+}
+
+const UNSORTED = "unsorted"
+
+function InboxRow({ number, status, onChanged }: StatusRowProps) {
+  const labelId = useId()
+  const [, startSaving] = useTransition()
+  const [sorting, startSorting] = useTransition()
+  const [category, setCategory] = useOptimistic(status.category)
+  const waiting = status.unsortedChats
+  const chats = waiting === 1 ? "1 chat" : `${waiting.toLocaleString("en-US")} chats`
+
+  return (
+    <>
+      <Row
+        titleId={labelId}
+        title="Inbox for new chats"
+        description="New chats on this number start here. Teammates can still move each one."
+        action={
+          <Select
+            value={category ?? UNSORTED}
+            onValueChange={(value) =>
+              startSaving(async () => {
+                const next = inboxCategories.find((item) => item === value) ?? null
+                setCategory(next)
+                const result = await setNumberCategory(number.id, next)
+                if (!result.ok) toast.error(result.error)
+                onChanged()
+                // Hold the new choice until the fresh status is here.
+                await new Promise((resolve) => setTimeout(resolve, 800))
+              })
+            }
+          >
+            <SelectTrigger aria-labelledby={labelId} className="w-52">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={UNSORTED}>{inboxLabels.unsorted}</SelectItem>
+              {inboxCategories.map((item) => (
+                <SelectItem key={item} value={item}>
+                  {inboxLabels[item]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+      />
+      {status.category && waiting > 0 ? (
+        <Row
+          title={`${chats} not sorted`}
+          description={`Older chats on this number that are in no inbox yet. You can move them all to ${inboxLabels[status.category]}.`}
+          action={
+            <Button
+              variant="outline"
+              aria-disabled={sorting}
+              onClick={() =>
+                !sorting &&
+                startSorting(async () => {
+                  const result = await sortNumberChats(number.id)
+                  if (result.ok) toast(result.moved === 1 ? "1 chat moved" : `${result.moved.toLocaleString("en-US")} chats moved`)
+                  else toast.error(result.error)
+                  onChanged()
+                })
+              }
+            >
+              {sorting ? <Spinner /> : null}
+              Move {chats}
+            </Button>
+          }
+        />
+      ) : null}
+    </>
   )
 }
 

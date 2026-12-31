@@ -19,7 +19,7 @@ export default function WhatsAppNumbersPage() {
     <>
       <PageHeader
         title="WhatsApp numbers"
-        description="The team answers all of them in one inbox."
+        description="Each number can send its new chats to its own inbox."
         actions={
           <Suspense fallback={null}>
             <AddNumber />

@@ -6,6 +6,7 @@ import { CrmActivityModel } from "@/model/crm-activity-model"
 import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
 import { WaMessageModel, type WaMessage } from "@/model/wa-message-model"
 
+import { findNumber } from "./numbers"
 import { isPhoneJid, type ParsedMessage } from "./parse"
 
 export const isDuplicateKey = (error: unknown) => (error as { code?: number })?.code === 11000
@@ -87,6 +88,7 @@ async function mergeConversations(conversations: WaConversation[]): Promise<WaCo
         pushName: all.find((item) => item.pushName)?.pushName ?? "",
         email: all.find((item) => item.email)?.email ?? "",
         stage: all.find((item) => item.stage)?.stage ?? null,
+        category: all.find((item) => item.category)?.category ?? null,
         assignedTo: all.find((item) => item.assignedTo)?.assignedTo ?? null,
         status: all.some((item) => item.status === "open") ? "open" : "closed",
         ...(last ? { lastMessage: toLastMessage(last), lastMessageAt: last.sentAt } : {}),
@@ -110,6 +112,7 @@ async function resolvePerson(instance: string, person: Person, matches: WaConver
       jids,
       phone: phoneJid ? phoneJid.split("@")[0] : null,
       pushName: person.pushName,
+      category: (await findNumber(instance))?.category ?? null,
     })
     return created.toObject() as WaConversation
   }
