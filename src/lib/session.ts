@@ -6,6 +6,8 @@ import { cookies, headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { cache } from "react"
 
+import type { InboxView } from "@/config/crm"
+import { resolveInboxes } from "@/lib/inbox-access"
 import { SESSION_COOKIE } from "@/lib/session-cookie"
 import { CrmSessionModel } from "@/model/crm-session-model"
 import { UserModel } from "@/model/user-model"
@@ -21,6 +23,8 @@ export type CurrentUser = {
   name: string
   email: string
   role: UserRole
+  /** Inboxes this person may open. */
+  inboxes: InboxView[]
 }
 
 /** The ERP user model has many roles. The CRM knows three: anyone else is an agent. */
@@ -88,14 +92,15 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await CrmSessionModel.findOne({ tokenHash: hash(token), expiresAt: { $gt: new Date() } }).lean()
   if (!session) return null
 
-  const user = await UserModel.findById(session.user).select("fullName email role isActive").lean()
+  const user = await UserModel.findById(session.user).select("fullName email role isActive inboxes").lean()
   if (!user || !user.isActive) return null
 
   if (Date.now() - (session.lastSeenAt?.getTime() ?? 0) > TOUCH_AFTER_MS) {
     await CrmSessionModel.updateOne({ _id: session._id }, { $set: { lastSeenAt: new Date() } })
   }
 
-  return { id: String(user._id), name: user.fullName, email: user.email, role: toUserRole(user.role) }
+  const role = toUserRole(user.role)
+  return { id: String(user._id), name: user.fullName, email: user.email, role, inboxes: resolveInboxes(role, user.inboxes) }
 })
 
 export async function requireUser(): Promise<CurrentUser> {

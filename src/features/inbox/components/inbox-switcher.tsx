@@ -5,18 +5,20 @@ import Link from "next/link"
 
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { inboxLabels, inboxViews, type InboxView } from "@/config/crm"
+import { inboxLabels, type InboxView } from "@/config/crm"
 import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { cn } from "@/lib/utils"
 
 const ALL = "All chats"
 
 /** Names the inbox above its list, and switches to another one. The sidebar is out of sight on phones. */
-export function InboxSwitcher({ view }: { view: InboxView | null }) {
+export function InboxSwitcher({ view, inboxes }: { view: InboxView | null; inboxes: InboxView[] }) {
   const { data } = useInboxSummary()
-  const inboxes = [
+  if (inboxes.length === 1) return <h2 className="min-w-0 truncate px-1 font-semibold">{inboxLabels[inboxes[0]]}</h2>
+
+  const choices = [
     { value: null, label: ALL, href: "/inbox", unread: data?.unreadChats },
-    ...inboxViews.map((value) => ({ value, label: inboxLabels[value], href: `/inbox/${value}`, unread: data?.unreadByInbox[value] })),
+    ...inboxes.map((value) => ({ value, label: inboxLabels[value], href: `/inbox/${value}`, unread: data?.unreadByInbox[value] })),
   ]
 
   return (
@@ -33,7 +35,7 @@ export function InboxSwitcher({ view }: { view: InboxView | null }) {
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-56">
-          {inboxes.map(({ value, label, href, unread }) => (
+          {choices.map(({ value, label, href, unread }) => (
             <DropdownMenuItem key={href} asChild>
               <Link href={href} aria-current={value === view ? "page" : undefined}>
                 <CheckIcon className={cn(value !== view && "invisible")} />

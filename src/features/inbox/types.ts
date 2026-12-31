@@ -4,6 +4,8 @@ import type { MessageStatus, MessageType } from "@/service/whatsapp/parse"
 export type { MessageStatus, MessageType }
 
 export type Person = { id: string; name: string }
+/** Someone a chat can be assigned to, as long as they can open its inbox. */
+export type Teammate = Person & { inboxes: InboxView[] }
 export type ReadMark = Person & { at: string }
 
 export type ConversationItem = {

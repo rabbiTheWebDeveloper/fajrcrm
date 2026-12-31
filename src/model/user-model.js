@@ -35,6 +35,8 @@ const userSchema = new Schema(
     },
     avatar: { type: String, default: "" },
     permissions: [{ type: String }],
+    // CRM inboxes an agent may open. Not set means all of them; no default, so that stays visible.
+    inboxes: { type: [String], default: undefined },
     isActive: { type: Boolean, default: true, index: true },
     lastLogin: { type: Date, default: null },
     emailVerified: { type: Boolean, default: false },

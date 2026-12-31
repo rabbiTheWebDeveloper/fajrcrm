@@ -13,6 +13,7 @@ import { requireSuperAdmin } from "@/lib/session"
 import { WaConversationModel } from "@/model/wa-conversation-model"
 import { WaSyncModel } from "@/model/wa-sync-model"
 import { logActivity } from "@/service/activity"
+import { releaseHiddenChats } from "@/service/assignments"
 import { EvolutionClient, EvolutionError, evolutionServer, type ConnectionState } from "@/service/whatsapp/evolution"
 import { clientFor, findNumber, getNumber, listNumbers } from "@/service/whatsapp/numbers"
 
@@ -289,6 +290,7 @@ export async function sortNumberChats(numberId: string): Promise<{ ok: true; mov
       { $set: { category: number.category } }
     )
     if (moved > 0) {
+      await releaseHiddenChats()
       await logActivity({
         type: "whatsapp.updated",
         user,

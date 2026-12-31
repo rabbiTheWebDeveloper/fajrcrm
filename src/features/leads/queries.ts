@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { LeadStage } from "@/config/crm"
+import { visibleChats } from "@/lib/inbox-access"
 import { normalizePhone } from "@/lib/phone"
 import { requireUser } from "@/lib/session"
 import { WaConversationModel } from "@/model/wa-conversation-model"
@@ -19,14 +20,14 @@ function toSearch(search: string): string {
 }
 
 export async function getLeads(filter: { page: number; status?: string; source?: string; search: string }) {
-  await requireUser()
+  const user = await requireUser()
   const [page, options] = await Promise.all([
     listErpLeads({ ...filter, search: toSearch(filter.search) }),
     getErpLeadOptions(),
   ])
 
   const phones = page.leads.map((lead) => normalizePhone(lead.phone))
-  const chats = await WaConversationModel.find({ phone: { $in: phones.filter((phone) => phone !== null) } })
+  const chats = await WaConversationModel.find({ ...visibleChats(user), phone: { $in: phones.filter((phone) => phone !== null) } })
     .sort({ lastMessageAt: 1 })
     .select("phone")
     .lean()

@@ -8,11 +8,12 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Spinner } from "@/components/ui/spinner"
 import { dayKey, formatDayHeading } from "@/lib/format"
-import { sendJson } from "@/lib/fetcher"
+import { canSeeInbox } from "@/lib/inbox-access"
+import { RequestError, sendJson } from "@/lib/fetcher"
 
 import { useConversation, useMessages } from "../hooks"
 import { discard, useOutbox } from "../outbox"
-import type { MessageItem, ReadMark } from "../types"
+import type { ConversationItem, MessageItem, ReadMark } from "../types"
 import { Composer, type ComposerHandle } from "./composer"
 import { ContactPanel } from "./contact-panel"
 import type { InboxUser } from "./inbox-screen"
@@ -111,7 +112,15 @@ export function Thread({ conversationId, user, onClose }: ThreadProps) {
   const toLatest = () => scroller.current?.scrollTo({ top: 0, behavior: "smooth" })
   const readMarks = useMemo(() => getReadMarks(messages), [messages])
 
-  if (conversationError && !conversation) {
+  function onChanged(next: ConversationItem) {
+    void mutate(next, { revalidate: false })
+    // Handed over to a team this teammate is not in.
+    if (!canSeeInbox(user, next.category)) onClose()
+  }
+
+  // Someone else can move a chat out of reach while it is open.
+  const isOutOfReach = conversationError instanceof RequestError && conversationError.status === 403
+  if (conversationError && (!conversation || isOutOfReach)) {
     return (
       <Empty className="h-full">
         <EmptyHeader>
@@ -154,7 +163,7 @@ export function Thread({ conversationId, user, onClose }: ThreadProps) {
           user={user}
           conversationId={conversationId}
           onBack={onClose}
-          onChanged={(next) => void mutate(next, { revalidate: false })}
+          onChanged={onChanged}
           onOpenDetails={() => setDetailsOpen(true)}
         />
 
@@ -257,7 +266,7 @@ export function Thread({ conversationId, user, onClose }: ThreadProps) {
 
       <aside aria-label="Contact" className="hidden w-80 shrink-0 overflow-y-auto border-l bg-card xl:block">
         {conversation ? (
-          <ContactPanel conversation={conversation} onChanged={(next) => void mutate(next, { revalidate: false })} />
+          <ContactPanel conversation={conversation} onChanged={onChanged} />
         ) : null}
       </aside>
       <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
@@ -266,7 +275,7 @@ export function Thread({ conversationId, user, onClose }: ThreadProps) {
             <SheetTitle>Contact</SheetTitle>
           </SheetHeader>
           {conversation ? (
-            <ContactPanel conversation={conversation} onChanged={(next) => void mutate(next, { revalidate: false })} />
+            <ContactPanel conversation={conversation} onChanged={onChanged} />
           ) : null}
         </SheetContent>
       </Sheet>

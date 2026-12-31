@@ -10,17 +10,18 @@ import {
   SidebarGroupContent,
   SidebarHeader,
 } from "@/components/ui/sidebar"
-import { mainNav, secondaryNav } from "@/config/navigation"
+import { secondaryNav } from "@/config/navigation"
 import { siteConfig } from "@/config/site"
 
 import { NavMenu } from "./nav-menu"
 
 type AppSidebarProps = {
+  mainNav: React.ReactNode
   adminNav: React.ReactNode
   userMenu: React.ReactNode
 }
 
-export function AppSidebar({ adminNav, userMenu }: AppSidebarProps) {
+export function AppSidebar({ mainNav, adminNav, userMenu }: AppSidebarProps) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -31,9 +32,7 @@ export function AppSidebar({ adminNav, userMenu }: AppSidebarProps) {
       <SidebarContent>
         <SidebarGroup>
           <SidebarGroupContent>
-            <Suspense fallback={null}>
-              <NavMenu items={mainNav} />
-            </Suspense>
+            {mainNav}
           </SidebarGroupContent>
         </SidebarGroup>
         {adminNav}

@@ -11,7 +11,7 @@ import { ConnectionNotice } from "./connection-notice"
 import { ConversationList } from "./conversation-list"
 import { Thread } from "./thread"
 
-export type InboxUser = { id: string; name: string; canManageNumbers: boolean }
+export type InboxUser = { id: string; name: string; inboxes: InboxView[]; canManageNumbers: boolean }
 
 export function InboxScreen({ user, view }: { user: InboxUser; /** Null for all chats. */ view: InboxView | null }) {
   const { chatId, openChat } = useOpenChat()
@@ -25,7 +25,7 @@ export function InboxScreen({ user, view }: { user: InboxUser; /** Null for all 
           aria-label="Chats"
           className={cn("w-full shrink-0 border-r bg-card md:block md:w-80 lg:w-90", chatId && "hidden")}
         >
-          <ConversationList view={view} openId={chatId} onOpen={openChat} canManageNumbers={user.canManageNumbers} />
+          <ConversationList view={view} openId={chatId} onOpen={openChat} inboxes={user.inboxes} canManageNumbers={user.canManageNumbers} />
         </section>
         <section aria-label="Open chat" className={cn("min-w-0 flex-1", !chatId && "hidden md:block")}>
           {chatId ? (

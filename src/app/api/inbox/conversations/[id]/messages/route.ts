@@ -6,8 +6,8 @@ import { MAX_FILE_BYTES } from "@/features/inbox/types"
 import { ApiError, parseId, withUser } from "@/lib/api"
 
 export function GET(request: NextRequest, ctx: RouteContext<"/api/inbox/conversations/[id]/messages">) {
-  return withUser(request, async () =>
-    getMessages(parseId((await ctx.params).id), request.nextUrl.searchParams.get("cursor"))
+  return withUser(request, async (user) =>
+    getMessages(user, parseId((await ctx.params).id), request.nextUrl.searchParams.get("cursor"))
   )
 }
 

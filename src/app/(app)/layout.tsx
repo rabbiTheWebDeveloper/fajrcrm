@@ -2,12 +2,16 @@ import { Suspense } from "react"
 
 import { AppHeader } from "@/components/layout/app-header"
 import { AppSidebar } from "@/components/layout/app-sidebar"
-import { AdminNav, UserMenu, UserMenuSkeleton } from "@/components/layout/user-nav"
+import { AdminNav, MainNav, UserMenu, UserMenuSkeleton } from "@/components/layout/user-nav"
 import { RealtimeProvider } from "@/components/shared/realtime"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { Toaster } from "@/components/ui/sonner"
 import { signOut } from "@/features/auth/actions"
 import { hasSuperAdmin, requireUser } from "@/lib/session"
+
+async function SignedInMainNav() {
+  return <MainNav inboxes={(await requireUser()).inboxes} />
+}
 
 async function SignedInAdminNav() {
   const user = await requireUser()
@@ -25,6 +29,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <RealtimeProvider>
       <SidebarProvider>
         <AppSidebar
+          mainNav={
+            <Suspense fallback={null}>
+              <SignedInMainNav />
+            </Suspense>
+          }
           adminNav={
             <Suspense fallback={null}>
               <SignedInAdminNav />

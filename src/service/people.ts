@@ -3,6 +3,7 @@ import "server-only"
 import type { QueryFilter } from "mongoose"
 
 import type { LeadStage } from "@/config/crm"
+import { visibleChats } from "@/lib/inbox-access"
 import { formatPhone, normalizePhone } from "@/lib/phone"
 import { requireUser } from "@/lib/session"
 import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
@@ -27,8 +28,7 @@ export type PersonRow = {
 type PeopleFilter = { search?: string; stage?: LeadStage; leadsOnly?: boolean; page: number }
 
 export async function getPeople({ search, stage, leadsOnly, page }: PeopleFilter): Promise<{ rows: PersonRow[]; total: number; pages: number }> {
-  await requireUser()
-  const conditions: QueryFilter<WaConversation> = {}
+  const conditions: QueryFilter<WaConversation> = visibleChats(await requireUser())
   if (stage) conditions.stage = stage
   else if (leadsOnly) conditions.stage = { $ne: null }
   if (search) {

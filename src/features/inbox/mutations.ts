@@ -3,15 +3,17 @@ import "server-only"
 import { after } from "next/server"
 import { z } from "zod"
 
-import { inboxCategories, inboxLabels, leadStageLabels, leadStages } from "@/config/crm"
+import { inboxCategories, inboxLabels, leadStageLabels, leadStages, type InboxCategory } from "@/config/crm"
 import { ApiError } from "@/lib/api"
+import { canSeeInbox, resolveInboxes } from "@/lib/inbox-access"
 import { normalizePhone } from "@/lib/phone"
 import { publishChange } from "@/lib/realtime"
-import type { CurrentUser } from "@/lib/session"
+import { toUserRole, type CurrentUser } from "@/lib/session"
 import { UserModel } from "@/model/user-model"
 import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
 import { WaMessageModel, type WaMessage } from "@/model/wa-message-model"
 import { logActivity, logRead } from "@/service/activity"
+import { dbConnect } from "@/service/mongo"
 import { isDuplicateKey, recountUnread, toLastMessage } from "@/service/whatsapp/conversations"
 import { EvolutionError, type EvolutionClient } from "@/service/whatsapp/evolution"
 import { clientFor, findNumber, listNumbers } from "@/service/whatsapp/numbers"
@@ -24,7 +26,7 @@ const reference = (conversation: WaConversation) => ({ id: String(conversation._
 
 /** Records that this teammate has seen these messages, and tells the customer if that is switched on. */
 export async function markRead(user: CurrentUser, conversationId: string, messageIds: string[]): Promise<number> {
-  const conversation = await findConversation(conversationId)
+  const conversation = await findConversation(user, conversationId)
   const newest = await WaMessageModel.findOne({ _id: { $in: messageIds }, conversation: conversationId, direction: "in" })
     .sort({ sentAt: -1 })
     .select("sentAt")
@@ -89,7 +91,7 @@ const changesSchema = z
 
 export async function updateConversation(user: CurrentUser, id: string, input: unknown): Promise<ConversationItem> {
   const changes = changesSchema.parse(input)
-  const conversation = await findConversation(id)
+  const conversation = await findConversation(user, id)
   const set: Record<string, unknown> = {}
   const logs: Omit<Parameters<typeof logActivity>[0], "user">[] = []
 
@@ -116,13 +118,25 @@ export async function updateConversation(user: CurrentUser, id: string, input: u
     set.status = changes.status
     logs.push({ type: changes.status === "closed" ? "conversation.closed" : "conversation.reopened" })
   }
-  if (changes.assignedTo !== undefined && changes.assignedTo !== (conversation.assignedTo ? String(conversation.assignedTo.user) : null)) {
+  const category = changes.category !== undefined ? changes.category : (conversation.category ?? null)
+  const assignedNow = conversation.assignedTo ? String(conversation.assignedTo.user) : null
+  if (changes.assignedTo !== undefined && changes.assignedTo !== assignedNow) {
     if (changes.assignedTo) {
-      const teammate = await UserModel.findOne({ _id: changes.assignedTo, isActive: true }).select("fullName").lean()
+      const teammate = await UserModel.findOne({ _id: changes.assignedTo, isActive: true }).select("fullName role inboxes").lean()
       if (!teammate) throw new ApiError(400, "This teammate is no longer active. Pick someone else.")
+      if (!canSeeInbox({ inboxes: resolveInboxes(toUserRole(teammate.role), teammate.inboxes) }, category)) {
+        throw new ApiError(400, `${teammate.fullName} can't open ${inboxLabels[category ?? "unsorted"]}. Pick someone else.`)
+      }
       set.assignedTo = { user: teammate._id, name: teammate.fullName }
       logs.push({ type: "conversation.assigned", detail: teammate.fullName })
     } else {
+      set.assignedTo = null
+      logs.push({ type: "conversation.assigned" })
+    }
+  } else if (set.category !== undefined && assignedNow) {
+    // Handed over to a team the assignee is not in: free it, so that team sees it needs someone.
+    const assignee = await UserModel.findById(assignedNow).select("role inboxes").lean()
+    if (assignee && !canSeeInbox({ inboxes: resolveInboxes(toUserRole(assignee.role), assignee.inboxes) }, category)) {
       set.assignedTo = null
       logs.push({ type: "conversation.assigned" })
     }
@@ -147,25 +161,36 @@ const newChatSchema = z.object({
 })
 
 /** Opens the chat with someone on one of our numbers, creating it if this is the first contact. */
-export async function startConversation(input: unknown): Promise<ConversationItem> {
+export async function startConversation(user: CurrentUser, input: unknown): Promise<ConversationItem> {
   const { phone, name, numberId, category } = newChatSchema.parse(input)
   const digits = normalizePhone(phone)
   if (!digits) throw new ApiError(400, "Enter a number like 01712345678 or +44 7911 123456.")
+
+  if (category && !canSeeInbox(user, category)) throw new ApiError(403, `You can't open ${inboxLabels[category]}.`)
 
   const numbers = await listNumbers()
   const own = numberId ? numbers.find((number) => number._id === numberId) : numbers.length === 1 ? numbers[0] : undefined
   if (!own) throw new ApiError(400, numbers.length > 0 ? "Pick the number to write from." : "Connect a WhatsApp number first.")
   const instance = own._id
 
+  const open = (chat: WaConversation): ConversationItem => {
+    if (canSeeInbox(user, chat.category)) return toConversationItem(chat)
+    const inbox = inboxLabels[(chat.category as InboxCategory | null) ?? "unsorted"]
+    throw new ApiError(403, `This person already has a chat in ${inbox}, which you can't open.`)
+  }
   const find = (jid: string) => WaConversationModel.findOne({ instance, jids: jid }).lean<WaConversation>()
   const existing = await find(`${digits}@s.whatsapp.net`)
-  if (existing) return toConversationItem(existing)
+  if (existing) return open(existing)
 
   const check = await (await clientFor(instance)).checkNumber(digits)
   if (!check.exists) throw new ApiError(400, "This number is not on WhatsApp.")
   const jid = isPhoneJid(check.jid) ? check.jid : `${digits}@s.whatsapp.net`
   const known = await find(jid)
-  if (known) return toConversationItem(known)
+  if (known) return open(known)
+
+  // Without a choice the number decides, unless that would put the chat where its own author can't open it.
+  const preferred = category ?? (own.category as InboxCategory | null) ?? null
+  const start = canSeeInbox(user, preferred) ? preferred : (inboxCategories.find((item) => user.inboxes.includes(item)) ?? null)
 
   try {
     const created = await WaConversationModel.create({
@@ -175,14 +200,14 @@ export async function startConversation(input: unknown): Promise<ConversationIte
       phone: jid.split("@")[0],
       name: name ?? "",
       pushName: check.name ?? "",
-      category: category ?? own.category ?? null,
+      category: start,
       lastMessageAt: new Date(),
     })
     after(() => publishChange({ conversationIds: [String(created._id)] }))
     return toConversationItem(created.toObject() as WaConversation)
   } catch (error) {
     const other = isDuplicateKey(error) ? await find(jid) : null
-    if (other) return toConversationItem(other)
+    if (other) return open(other)
     throw error
   }
 }
@@ -223,7 +248,7 @@ export async function sendMessage(user: CurrentUser, conversationId: string, inp
   if (file && file.size > MAX_FILE_BYTES) throw new ApiError(400, "This file is larger than 16 MB. Send a smaller one.")
   if (file && file.size === 0) throw new ApiError(400, "This file is empty.")
 
-  const conversation = await findConversation(conversationId)
+  const conversation = await findConversation(user, conversationId)
   const quoted = quotedId
     ? await WaMessageModel.findOne({ _id: quotedId, conversation: conversationId }).select("keyId type body").lean()
     : null
@@ -275,13 +300,16 @@ export async function sendMessage(user: CurrentUser, conversationId: string, inp
 
 /** Sends the text of a failed message again, under the name of whoever retries. */
 export async function retryMessage(user: CurrentUser, messageId: string): Promise<MessageItem> {
+  await dbConnect()
+  const target = await WaMessageModel.findById(messageId).select("conversation").lean()
+  if (!target) throw new ApiError(404, "This message does not exist.")
+  const conversation = await findConversation(user, String(target.conversation))
   const message = await WaMessageModel.findOneAndUpdate(
     { _id: messageId, direction: "out", status: "failed", type: "text", keyId: { $exists: false } },
     { $set: { status: "pending", error: null, sentAt: new Date(), sentBy: { user: user.id, name: user.name } } },
     { returnDocument: "after" }
   ).lean<WaMessage>()
   if (!message) throw new ApiError(409, "This message can't be sent again. Write it once more.")
-  const conversation = await findConversation(String(message.conversation))
   return deliver(user, conversation, message, (client) =>
     client.sendText(
       conversation.jid,
@@ -361,7 +389,7 @@ async function attachKey(message: WaMessage, keyId: string): Promise<void> {
 export async function addNote(user: CurrentUser, conversationId: string, input: { clientId: string; text: string }): Promise<MessageItem> {
   const { clientId, text } = outgoingSchema.parse({ ...input, text: input.text.trim() })
   if (!text) throw new ApiError(400, "Write the note first.")
-  const conversation = await findConversation(conversationId)
+  const conversation = await findConversation(user, conversationId)
   const note = await WaMessageModel.findOneAndUpdate(
     { clientId },
     {

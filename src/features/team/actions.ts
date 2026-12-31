@@ -4,11 +4,14 @@ import bcrypt from "bcryptjs"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
+import { inboxLabels, inboxViews, type InboxView } from "@/config/crm"
+import { resolveInboxes } from "@/lib/inbox-access"
 import { newPasswordSchema } from "@/lib/password"
 import { destroyUserSessions, requireSuperAdmin, toUserRole } from "@/lib/session"
 import { UserModel } from "@/model/user-model"
 import { WaConversationModel } from "@/model/wa-conversation-model"
 import { logActivity } from "@/service/activity"
+import { releaseHiddenChats } from "@/service/assignments"
 
 import { roleLabels } from "./types"
 
@@ -28,6 +31,14 @@ const text = (form: FormData, name: string) => {
   return typeof value === "string" ? value : ""
 }
 
+/** Agents work in the inboxes picked for them. For admins there is nothing to pick. */
+function readInboxes(form: FormData, role: string): { inboxes?: InboxView[]; problem?: Record<string, string> } {
+  if (role !== "agent") return {}
+  const picked = form.getAll("inboxes")
+  const inboxes = inboxViews.filter((view) => picked.includes(view))
+  return inboxes.length > 0 ? { inboxes } : { problem: { inboxes: "Pick at least one inbox." } }
+}
+
 const detailsSchema = z.object({
   name: z.string().trim().min(2, "Enter the full name.").max(80, "Use at most 80 characters."),
   email: z.email("Enter an email like name@example.com."),
@@ -41,6 +52,7 @@ const readDetails = (form: FormData) => ({
   email: text(form, "email"),
   phone: text(form, "phone"),
   role: text(form, "role"),
+  inboxes: form.getAll("inboxes").join(),
 })
 
 function toFields(error: z.ZodError): Record<string, string> {
@@ -56,7 +68,8 @@ export async function addMember(_previous: TeamFormState, form: FormData): Promi
   const admin = await requireSuperAdmin()
   const values = readDetails(form)
   const parsed = memberSchema.safeParse({ ...values, password: text(form, "password") })
-  if (!parsed.success) return { values, fields: toFields(parsed.error) }
+  const { inboxes, problem } = readInboxes(form, values.role)
+  if (!parsed.success || problem) return { values, fields: { ...(parsed.success ? {} : toFields(parsed.error)), ...problem } }
 
   try {
     await UserModel.create({
@@ -65,6 +78,7 @@ export async function addMember(_previous: TeamFormState, form: FormData): Promi
       phone: parsed.data.phone,
       password: await bcrypt.hash(parsed.data.password, 12),
       role: parsed.data.role,
+      ...(inboxes ? { inboxes } : {}),
       designation: roleLabels[parsed.data.role],
       department: "Sales",
     })
@@ -91,22 +105,24 @@ export async function updateMember(_previous: TeamFormState, form: FormData): Pr
   const admin = await requireSuperAdmin()
   const userId = text(form, "userId")
   if (!id.safeParse(userId).success) return { error: "Reload the page and try again." }
-  const before = await UserModel.findById(userId).select("fullName role").lean()
+  const before = await UserModel.findById(userId).select("fullName role inboxes").lean()
   if (!before) return { error: "This user no longer exists." }
 
   const currentRole = toUserRole(before.role)
   // The own role is not on the form, so nobody locks themselves out by accident.
   const values = { ...readDetails(form), ...(userId === admin.id ? { role: currentRole } : {}) }
   const parsed = detailsSchema.safeParse(values)
-  if (!parsed.success) return { values, fields: toFields(parsed.error) }
+  const { inboxes, problem } = readInboxes(form, values.role)
+  if (!parsed.success || problem) return { values, fields: { ...(parsed.success ? {} : toFields(parsed.error)), ...problem } }
   const next = parsed.data
+  const inboxesChanged = Boolean(inboxes) && inboxes?.join() !== resolveInboxes(currentRole, before.inboxes).join()
   const roleChanged = next.role !== currentRole
   if (roleChanged && next.role !== "super-admin" && (await isLastSuperAdmin(userId))) return { values, error: LAST_SUPER_ADMIN }
 
   try {
     await UserModel.updateOne(
       { _id: userId },
-      { $set: { fullName: next.name, email: next.email.toLowerCase(), phone: next.phone, ...(roleChanged ? { role: next.role } : {}) } }
+      { $set: { fullName: next.name, email: next.email.toLowerCase(), phone: next.phone, ...(roleChanged ? { role: next.role } : {}), ...(inboxes ? { inboxes } : {}) } }
     )
   } catch (error) {
     if (!isTaken(error)) throw error
@@ -115,11 +131,13 @@ export async function updateMember(_previous: TeamFormState, form: FormData): Pr
   if (next.name !== before.fullName) {
     await WaConversationModel.updateMany({ "assignedTo.user": userId }, { $set: { "assignedTo.name": next.name } })
   }
-  await logActivity({
-    type: "team.updated",
-    user: admin,
-    detail: roleChanged ? `${next.name}'s role to ${roleLabels[next.role]}` : `the details of ${next.name}`,
-  })
+  if (inboxes) await releaseHiddenChats(userId)
+  if (roleChanged) await logActivity({ type: "team.updated", user: admin, detail: `${next.name}'s role to ${roleLabels[next.role]}` })
+  if (inboxes && inboxesChanged) {
+    const names = inboxes.map((view) => inboxLabels[view]).join(", ")
+    await logActivity({ type: "team.updated", user: admin, detail: `${next.name}'s inboxes to ${names}` })
+  }
+  if (!roleChanged && !inboxesChanged) await logActivity({ type: "team.updated", user: admin, detail: `the details of ${next.name}` })
   revalidatePath(PAGE)
   return { done: true }
 }

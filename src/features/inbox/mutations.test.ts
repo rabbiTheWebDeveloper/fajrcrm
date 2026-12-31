@@ -3,8 +3,10 @@ import { randomUUID } from "node:crypto"
 import { Types } from "mongoose"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { inboxViews, type InboxView } from "@/config/crm"
 import { seal } from "@/lib/secret-box"
 import { CrmActivityModel } from "@/model/crm-activity-model"
+import { UserModel } from "@/model/user-model"
 import { WaConversationModel } from "@/model/wa-conversation-model"
 import { WaMessageModel } from "@/model/wa-message-model"
 import { WaSyncModel } from "@/model/wa-sync-model"
@@ -12,8 +14,8 @@ import { EvolutionClient, EvolutionError } from "@/service/whatsapp/evolution"
 import { ingestMessages } from "@/service/whatsapp/ingest"
 import { setupTestDatabase } from "@/test/database"
 
-import { getConversations, getSummary } from "./queries"
-import { markRead, retryMessage, sendMessage, startConversation, updateConversation } from "./mutations"
+import { getChatEvents, getConversations, getMessages, getSummary } from "./queries"
+import { addNote, markRead, retryMessage, sendMessage, startConversation, updateConversation } from "./mutations"
 
 vi.mock("next/server", () => ({ after: (task: () => unknown) => void task() }))
 vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: vi.fn() }))
@@ -22,8 +24,8 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
 setupTestDatabase()
 
 const PHONE = "8801700000001@s.whatsapp.net"
-const nadia = { id: String(new Types.ObjectId()), name: "Nadia", email: "n@example.com", role: "agent" as const }
-const rabbi = { id: String(new Types.ObjectId()), name: "Rabbi", email: "r@example.com", role: "admin" as const }
+const nadia = { id: String(new Types.ObjectId()), name: "Nadia", email: "n@example.com", role: "agent" as const, inboxes: [...inboxViews] }
+const rabbi = { id: String(new Types.ObjectId()), name: "Rabbi", email: "r@example.com", role: "admin" as const, inboxes: [...inboxViews] }
 const T0 = Math.floor(Date.now() / 1000) - 600
 
 let chatId: string
@@ -145,13 +147,13 @@ describe("chat details", () => {
 
   it("finds the existing chat for a number typed the local way", async () => {
     const check = vi.spyOn(EvolutionClient.prototype, "checkNumber")
-    expect((await startConversation({ phone: "01700-000001" })).id).toBe(chatId)
+    expect((await startConversation(nadia, { phone: "01700-000001" })).id).toBe(chatId)
     expect(check).not.toHaveBeenCalled()
   })
 
   it("explains when a number is not on WhatsApp", async () => {
     vi.spyOn(EvolutionClient.prototype, "checkNumber").mockResolvedValue({ exists: false, jid: "" })
-    await expect(startConversation({ phone: "01799999999" })).rejects.toThrow("not on WhatsApp")
+    await expect(startConversation(nadia, { phone: "01799999999" })).rejects.toThrow("not on WhatsApp")
   })
 })
 
@@ -167,10 +169,10 @@ describe("several numbers of ours", () => {
   it("asks which number to use, and opens a separate chat on each", async () => {
     await addSupport()
     vi.spyOn(EvolutionClient.prototype, "checkNumber").mockResolvedValue({ exists: true, jid: PHONE })
-    await expect(startConversation({ phone: "01700-000001" })).rejects.toThrow("Pick the number")
-    await expect(startConversation({ phone: "01700-000001", numberId: "gone" })).rejects.toThrow("Pick the number")
-    expect((await startConversation({ phone: "01700-000001", numberId: "sales" })).id).toBe(chatId)
-    expect(await startConversation({ phone: "01700-000001", numberId: "support" })).toMatchObject({ numberId: "support" })
+    await expect(startConversation(nadia, { phone: "01700-000001" })).rejects.toThrow("Pick the number")
+    await expect(startConversation(nadia, { phone: "01700-000001", numberId: "gone" })).rejects.toThrow("Pick the number")
+    expect((await startConversation(nadia, { phone: "01700-000001", numberId: "sales" })).id).toBe(chatId)
+    expect(await startConversation(nadia, { phone: "01700-000001", numberId: "support" })).toMatchObject({ numberId: "support" })
     expect(await WaConversationModel.countDocuments()).toBe(2)
   })
 
@@ -190,7 +192,7 @@ describe("inboxes", () => {
 
   it("moves a chat, logs it once, and counts unread per inbox", async () => {
     expect(await list("unsorted")).toEqual([chatId])
-    expect(await getSummary()).toMatchObject({ unreadChats: 1, unreadByInbox: { unsorted: 1, "after-sales": 0 } })
+    expect(await getSummary(nadia)).toMatchObject({ unreadChats: 1, unreadByInbox: { unsorted: 1, "after-sales": 0 } })
 
     expect(await updateConversation(nadia, chatId, { category: "after-sales" })).toMatchObject({ category: "after-sales" })
     await updateConversation(nadia, chatId, { category: "after-sales" })
@@ -198,14 +200,14 @@ describe("inboxes", () => {
 
     expect([await list("after-sales"), await list(null), await list("unsorted"), await list("new-sales")]).toEqual([[chatId], [chatId], [], []])
     expect(await list("new-sales", "Karim")).toEqual([chatId])
-    expect(await getSummary()).toMatchObject({ unreadChats: 1, unreadByInbox: { unsorted: 0, "after-sales": 1 } })
+    expect(await getSummary(nadia)).toMatchObject({ unreadChats: 1, unreadByInbox: { unsorted: 0, "after-sales": 1 } })
     await expect(updateConversation(nadia, chatId, { category: "other" })).rejects.toThrow()
   })
 
   it("treats chats from before there were inboxes as not sorted", async () => {
     await WaConversationModel.collection.updateMany({}, { $unset: { category: "" } })
     expect(await list("unsorted")).toEqual([chatId])
-    expect((await getSummary()).unreadByInbox.unsorted).toBe(1)
+    expect((await getSummary(nadia)).unreadByInbox.unsorted).toBe(1)
   })
 
   it("starts new chats in the inbox of their number, and leaves existing ones alone", async () => {
@@ -220,8 +222,62 @@ describe("inboxes", () => {
     expect((await WaConversationModel.find().sort({ phone: 1 }).lean()).map((chat) => chat.category)).toEqual([null, "new-sales"])
 
     vi.spyOn(EvolutionClient.prototype, "checkNumber").mockImplementation(async (digits) => ({ exists: true, jid: `${digits}@s.whatsapp.net` }))
-    expect((await startConversation({ phone: "01700000003", category: "teacher-development" })).category).toBe("teacher-development")
-    expect((await startConversation({ phone: "01700000004" })).category).toBe("new-sales")
-    expect((await startConversation({ phone: "01700000002", category: "after-sales" })).category).toBe("new-sales")
+    expect((await startConversation(nadia, { phone: "01700000003", category: "teacher-development" })).category).toBe("teacher-development")
+    expect((await startConversation(nadia, { phone: "01700000004" })).category).toBe("new-sales")
+    expect((await startConversation(nadia, { phone: "01700000002", category: "after-sales" })).category).toBe("new-sales")
+  })
+})
+
+describe("inbox access", () => {
+  const agent = (...inboxes: InboxView[]) => ({ ...nadia, inboxes })
+  const search = async (user: typeof nadia, text = "") =>
+    (await getConversations(user, { view: null, filter: "all", search: text, number: null, cursor: null })).items.length
+
+  it("hides chats of other inboxes everywhere", async () => {
+    await updateConversation(rabbi, chatId, { category: "after-sales" })
+    const outsider = agent("new-sales", "unsorted")
+    expect([await search(outsider), await search(outsider, "Karim"), await search(agent("after-sales"), "Karim")]).toEqual([0, 0, 1])
+    expect(await getSummary(outsider)).toMatchObject({ unreadChats: 0, unreadByInbox: { "after-sales": 0 } })
+    expect(await getConversations(outsider, { view: "after-sales", filter: "all", search: "", number: null, cursor: null })).toMatchObject({ items: [] })
+
+    const [message] = await inbound()
+    sendText.mockRejectedValueOnce(new EvolutionError("Down", "rejected"))
+    const failed = await sendMessage(rabbi, chatId, outgoing("Hi"))
+    const calls = [
+      () => getMessages(outsider, chatId, null),
+      () => getChatEvents(outsider, chatId),
+      () => markRead(outsider, chatId, [String(message._id)]),
+      () => sendMessage(outsider, chatId, outgoing("Hello")),
+      () => addNote(outsider, chatId, outgoing("Note")),
+      () => retryMessage(outsider, failed.id),
+      () => updateConversation(outsider, chatId, { category: "new-sales" }),
+      () => startConversation(outsider, { phone: "01700-000001" }),
+    ]
+    for (const call of calls) await expect(call()).rejects.toMatchObject({ status: 403 })
+    expect(sendText).toHaveBeenCalledTimes(1)
+    expect(await WaMessageModel.findById(failed.id).lean()).toMatchObject({ status: "failed", sentBy: { name: "Rabbi" } })
+  })
+
+  it("treats chats without the field as not sorted", async () => {
+    await WaConversationModel.collection.updateMany({}, { $unset: { category: "" } })
+    expect([await search(agent("unsorted")), await search(agent("new-sales"))]).toEqual([1, 0])
+    expect((await getSummary(agent("unsorted"))).unreadChats).toBe(1)
+  })
+
+  it("assigns only to people who can open the chat, and frees it when it moves away from them", async () => {
+    const make = (name: string, inboxes: string[]) => UserModel.create({ fullName: name, email: `${name}@example.com`, password: "x", role: "agent", inboxes })
+    const [seller, support] = [await make("Seller", ["new-sales"]), await make("Support", ["after-sales"])]
+    await updateConversation(rabbi, chatId, { category: "new-sales" })
+    await expect(updateConversation(rabbi, chatId, { assignedTo: String(support._id) })).rejects.toThrow("Support can't open New sales")
+    await updateConversation(rabbi, chatId, { assignedTo: String(seller._id) })
+    // Handing a chat over to another team is allowed, also when it then leaves the own inbox.
+    expect(await updateConversation(agent("new-sales"), chatId, { category: "after-sales" })).toMatchObject({ category: "after-sales", assignedTo: null })
+  })
+
+  it("starts new chats where their author can open them", async () => {
+    await WaSyncModel.updateOne({ _id: "sales" }, { $set: { category: "new-sales" } })
+    vi.spyOn(EvolutionClient.prototype, "checkNumber").mockImplementation(async (digits) => ({ exists: true, jid: `${digits}@s.whatsapp.net` }))
+    expect((await startConversation(agent("after-sales"), { phone: "01700000005" })).category).toBe("after-sales")
+    await expect(startConversation(agent("after-sales"), { phone: "01700000006", category: "new-sales" })).rejects.toMatchObject({ status: 403 })
   })
 })

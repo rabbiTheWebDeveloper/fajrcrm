@@ -1,6 +1,7 @@
 import { Types } from "mongoose"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { inboxViews } from "@/config/crm"
 import { CrmActivityModel } from "@/model/crm-activity-model"
 import { WaConversationModel } from "@/model/wa-conversation-model"
 import { listErpLeads } from "@/service/erp"
@@ -14,7 +15,7 @@ vi.mock("next/navigation", () => ({ redirect: vi.fn() }))
 
 setupTestDatabase()
 
-const nadia = { id: String(new Types.ObjectId()), name: "Nadia", email: "nadia@example.com", role: "agent" as const }
+const nadia = { id: String(new Types.ObjectId()), name: "Nadia", email: "nadia@example.com", role: "agent" as const, inboxes: [...inboxViews] }
 const lead = { id: "1", name: "Karim", phone: "+8801700000001", sourceLabel: "Facebook" }
 const erp = vi.fn<typeof fetch>()
 const answer = (status: number, body: unknown) => erp.mockResolvedValue(Response.json(body, { status }))

@@ -4,8 +4,9 @@ import type { QueryFilter } from "mongoose"
 
 import { inboxViews, type InboxCategory, type InboxView, type LeadStage } from "@/config/crm"
 import { ApiError } from "@/lib/api"
+import { canSeeInbox, resolveInboxes, visibleChats } from "@/lib/inbox-access"
 import { formatPhone, normalizePhone } from "@/lib/phone"
-import type { CurrentUser } from "@/lib/session"
+import { toUserRole, type CurrentUser } from "@/lib/session"
 import { CrmActivityModel } from "@/model/crm-activity-model"
 import { UserModel } from "@/model/user-model"
 import { WaConversationModel, type WaConversation } from "@/model/wa-conversation-model"
@@ -14,7 +15,7 @@ import { dbConnect } from "@/service/mongo"
 import { listNumbers } from "@/service/whatsapp/numbers"
 
 import { describeActivity } from "@/lib/activity-text"
-import type { ChatEvent, ConversationItem, InboxFilter, InboxSummary, MessageItem, Page, Person } from "./types"
+import type { ChatEvent, ConversationItem, InboxFilter, InboxSummary, MessageItem, Page, Teammate } from "./types"
 
 const CONVERSATION_PAGE = 40
 const MESSAGE_PAGE = 50
@@ -104,9 +105,9 @@ export async function getConversations(
   }: { view: InboxView | null; filter: InboxFilter; search: string; number: string | null; cursor: string | null }
 ): Promise<Page<ConversationItem>> {
   await dbConnect()
-  const conditions: QueryFilter<WaConversation>[] = []
+  const conditions: QueryFilter<WaConversation>[] = [visibleChats(user)]
 
-  // A search looks everywhere, so nobody misses a chat because of the inbox, tab or number they are on.
+  // A search looks in every inbox this person has, so nobody misses a chat because of the inbox, tab or number they are on.
   if (search) {
     const pattern = new RegExp(escapeRegex(search), "i")
     const digits = normalizePhone(search) ?? search.replace(/\D/g, "").replace(/^0+/, "")
@@ -145,16 +146,18 @@ export async function getConversations(
   }
 }
 
-export async function findConversation(id: string): Promise<WaConversation> {
+/** Every read and change of a single chat goes through here, so nobody gets at a chat outside their inboxes. */
+export async function findConversation(user: Pick<CurrentUser, "inboxes">, id: string): Promise<WaConversation> {
   await dbConnect()
   const doc = await WaConversationModel.findById(id).lean<WaConversation>()
   if (!doc) throw new ApiError(404, "This conversation does not exist.")
+  if (!canSeeInbox(user, doc.category)) throw new ApiError(403, "This chat is in an inbox you can't open. Ask a super admin for access.")
   return doc
 }
 
 /** Newest first. */
-export async function getMessages(conversationId: string, cursor: string | null): Promise<Page<MessageItem>> {
-  await dbConnect()
+export async function getMessages(user: CurrentUser, conversationId: string, cursor: string | null): Promise<Page<MessageItem>> {
+  await findConversation(user, conversationId)
   const before = parseCursor(cursor)
   const docs = await WaMessageModel.find({
     conversation: conversationId,
@@ -172,10 +175,10 @@ export async function getMessages(conversationId: string, cursor: string | null)
   }
 }
 
-export async function getSummary(): Promise<InboxSummary> {
+export async function getSummary(user: CurrentUser): Promise<InboxSummary> {
   const numbers = await listNumbers()
   const unread = await WaConversationModel.aggregate<{ _id: InboxCategory | null; count: number }>([
-    { $match: { status: "open", unreadCount: { $gt: 0 } } },
+    { $match: { ...visibleChats(user), status: "open", unreadCount: { $gt: 0 } } },
     { $group: { _id: { $ifNull: ["$category", null] }, count: { $sum: 1 } } },
   ])
   const countOf = (view: InboxView) => unread.find((item) => (item._id ?? "unsorted") === view)?.count ?? 0
@@ -187,14 +190,18 @@ export async function getSummary(): Promise<InboxSummary> {
   }
 }
 
-export async function getTeammates(): Promise<Person[]> {
+export async function getTeammates(): Promise<Teammate[]> {
   await dbConnect()
-  const users = await UserModel.find({ isActive: true }).select("fullName").sort({ fullName: 1 }).lean()
-  return users.map((user) => ({ id: String(user._id), name: user.fullName }))
+  const users = await UserModel.find({ isActive: true }).select("fullName role inboxes").sort({ fullName: 1 }).lean()
+  return users.map((user) => ({
+    id: String(user._id),
+    name: user.fullName,
+    inboxes: resolveInboxes(toUserRole(user.role), user.inboxes),
+  }))
 }
 
-export async function getChatEvents(conversationId: string): Promise<ChatEvent[]> {
-  await dbConnect()
+export async function getChatEvents(user: CurrentUser, conversationId: string): Promise<ChatEvent[]> {
+  await findConversation(user, conversationId)
   const docs = await CrmActivityModel.find({ conversation: conversationId }).sort({ at: -1, _id: -1 }).limit(30).lean()
   return docs.map((doc) => ({
     id: String(doc._id),

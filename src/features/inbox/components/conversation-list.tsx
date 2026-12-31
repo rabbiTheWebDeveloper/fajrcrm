@@ -42,12 +42,14 @@ const ALL_NUMBERS = " all"
 
 type ConversationListProps = {
   view: InboxView | null
+  /** The ones this teammate may open. */
+  inboxes: InboxView[]
   openId: string | null
   onOpen: (id: string) => void
   canManageNumbers: boolean
 }
 
-export function ConversationList({ view, openId, onOpen, canManageNumbers }: ConversationListProps) {
+export function ConversationList({ view, inboxes, openId, onOpen, canManageNumbers }: ConversationListProps) {
   const [filter, setFilter] = useState<InboxFilter>("all")
   const [query, setQuery] = useState("")
   const search = useDebounced(query.trim())
@@ -62,8 +64,8 @@ export function ConversationList({ view, openId, onOpen, canManageNumbers }: Con
   const unread = view ? summary?.unreadByInbox[view] : summary?.unreadChats
 
   function getNote({ category, numberId: chatNumberId }: ConversationItem): string {
-    // Search looks in every inbox, so there the inbox is worth saying even inside one.
-    const inbox = category && (search || !view) ? inboxLabels[category] : null
+    // Search looks beyond this inbox, so there the inbox is worth saying even inside one.
+    const inbox = category && inboxes.length > 1 && (search || !view) ? inboxLabels[category] : null
     const via = numberId && !search ? null : numberLabel(chatNumberId)
     return [inbox, via ? `On ${via}` : null].filter(Boolean).join(" · ")
   }
@@ -72,7 +74,7 @@ export function ConversationList({ view, openId, onOpen, canManageNumbers }: Con
     <div className="flex h-full flex-col">
       <div className="flex flex-col gap-2 border-b p-3">
         <div className="flex items-center justify-between gap-2">
-          <InboxSwitcher view={view} />
+          <InboxSwitcher view={view} inboxes={inboxes} />
           <NewChatDialog category={view === "unsorted" ? null : view} onStarted={onOpen} />
         </div>
         <div className="relative">

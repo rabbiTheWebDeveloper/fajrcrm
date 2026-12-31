@@ -3,6 +3,7 @@ import "server-only"
 import type { Types } from "mongoose"
 
 import { startOfToday } from "@/lib/format"
+import { visibleChats } from "@/lib/inbox-access"
 import { requireUser } from "@/lib/session"
 import { CrmSessionModel } from "@/model/crm-session-model"
 import { UserModel } from "@/model/user-model"
@@ -27,14 +28,20 @@ export type DashboardData = {
 }
 
 export async function getDashboard(): Promise<DashboardData> {
-  await requireUser()
+  const user = await requireUser()
   const today = startOfToday()
+  const mine = visibleChats(user)
+  // Messages don't know their inbox. Only chats with a message today can matter here, which keeps the list short.
+  const inMyChats =
+    "category" in mine
+      ? { conversation: { $in: (await WaConversationModel.find({ ...mine, lastMessageAt: { $gte: today } }).select("_id").lean()).map((chat) => chat._id) } }
+      : {}
 
   const [unreadChats, waitingChats, receivedToday, sentToday, reads, sends, users, seen] = await Promise.all([
-    WaConversationModel.countDocuments({ status: "open", unreadCount: { $gt: 0 } }),
-    WaConversationModel.countDocuments({ status: "open", "lastMessage.direction": "in" }),
-    WaMessageModel.countDocuments({ sentAt: { $gte: today }, direction: "in" }),
-    WaMessageModel.countDocuments({ sentAt: { $gte: today }, direction: "out", status: { $ne: "failed" } }),
+    WaConversationModel.countDocuments({ ...mine, status: "open", unreadCount: { $gt: 0 } }),
+    WaConversationModel.countDocuments({ ...mine, status: "open", "lastMessage.direction": "in" }),
+    WaMessageModel.countDocuments({ ...inMyChats, sentAt: { $gte: today }, direction: "in" }),
+    WaMessageModel.countDocuments({ ...inMyChats, sentAt: { $gte: today }, direction: "out", status: { $ne: "failed" } }),
     WaMessageModel.aggregate<{ _id: Types.ObjectId; count: number }>([
       { $match: { "readBy.at": { $gte: today } } },
       { $unwind: "$readBy" },

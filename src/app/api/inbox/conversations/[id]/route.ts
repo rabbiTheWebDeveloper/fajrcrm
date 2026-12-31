@@ -3,7 +3,7 @@ import { findConversation, toConversationItem } from "@/features/inbox/queries"
 import { parseId, withUser } from "@/lib/api"
 
 export function GET(request: Request, ctx: RouteContext<"/api/inbox/conversations/[id]">) {
-  return withUser(request, async () => toConversationItem(await findConversation(parseId((await ctx.params).id))))
+  return withUser(request, async (user) => toConversationItem(await findConversation(user, parseId((await ctx.params).id))))
 }
 
 export function PATCH(request: Request, ctx: RouteContext<"/api/inbox/conversations/[id]">) {

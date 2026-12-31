@@ -43,11 +43,12 @@ export function ContactPanel({ conversation, onChanged }: ContactPanelProps) {
     else toast(done)
   }
 
+  const allowed = teammates?.filter((person) => person.inboxes.includes(category ?? "unsorted"))
   // Someone who left the team can still be the assignee of an old chat.
   const people =
-    assignedTo && teammates && !teammates.some((person) => person.id === assignedTo.id)
-      ? [...teammates, assignedTo]
-      : (teammates ?? (assignedTo ? [assignedTo] : []))
+    assignedTo && allowed && !allowed.some((person) => person.id === assignedTo.id)
+      ? [...allowed, assignedTo]
+      : (allowed ?? (assignedTo ? [assignedTo] : []))
 
   return (
     <div className="flex flex-col gap-6 p-4">

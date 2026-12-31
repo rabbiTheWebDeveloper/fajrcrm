@@ -21,5 +21,5 @@ export function GET(request: NextRequest) {
 }
 
 export function POST(request: NextRequest) {
-  return withUser(request, async () => startConversation(await request.json().catch(() => ({}))))
+  return withUser(request, async (user) => startConversation(user, await request.json().catch(() => ({}))))
 }

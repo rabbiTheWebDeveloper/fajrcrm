@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge"
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { inboxLabels, inboxViews } from "@/config/crm"
 import { formatDateTime } from "@/lib/format"
 import { requireSuperAdmin } from "@/lib/session"
 import { cn } from "@/lib/utils"
@@ -22,6 +23,7 @@ export async function TeamTable() {
           <TableRow>
             <TableHead>Name</TableHead>
             <TableHead>Role</TableHead>
+            <TableHead className="max-lg:hidden">Inboxes</TableHead>
             <TableHead className="max-md:hidden">Last active</TableHead>
             <TableHead>
               <span className="sr-only">Options</span>
@@ -49,6 +51,9 @@ export async function TeamTable() {
                 ) : (
                   <Badge variant="outline">Access off</Badge>
                 )}
+              </TableCell>
+              <TableCell className="whitespace-normal max-lg:hidden">
+                {member.inboxes.length === inboxViews.length ? "All" : member.inboxes.map((view) => inboxLabels[view]).join(", ")}
               </TableCell>
               <TableCell className="max-md:hidden">
                 {member.lastSeenAt || member.lastLoginAt

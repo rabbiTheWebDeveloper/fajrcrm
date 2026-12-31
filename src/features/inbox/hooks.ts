@@ -11,7 +11,7 @@ import { VIEWING_CHANNEL_PREFIX } from "@/config/realtime"
 import { useInboxSummary } from "@/hooks/use-inbox-summary"
 import { request } from "@/lib/fetcher"
 
-import type { ChatEvent, ConversationItem, InboxFilter, MessageItem, Page, Person } from "./types"
+import type { ChatEvent, ConversationItem, InboxFilter, MessageItem, Page, Person, Teammate } from "./types"
 
 /** Timer for when live updates are off, and a slow safety net when they are on. */
 const useRefreshInterval = () => (useRealtime().connected ? 60_000 : 6_000)
@@ -121,7 +121,7 @@ export function useMessages(conversationId: string) {
 }
 
 export function useTeammates() {
-  return useSWR("/api/inbox/teammates", request<Person[]>, { revalidateOnFocus: false })
+  return useSWR("/api/inbox/teammates", request<Teammate[]>, { revalidateOnFocus: false })
 }
 
 export function useChatEvents(conversationId: string) {

@@ -3,6 +3,7 @@ import "server-only"
 import { z } from "zod"
 
 import { ApiError } from "@/lib/api"
+import { canSeeInbox } from "@/lib/inbox-access"
 import { normalizePhone } from "@/lib/phone"
 import { publishChange } from "@/lib/realtime"
 import type { CurrentUser } from "@/lib/session"
@@ -31,8 +32,9 @@ const leadSchema = z.object({
 export async function addLead(user: CurrentUser, input: unknown): Promise<{ created: boolean; message: string }> {
   const { phone, source, name, email, inChargeId, note, conversationId } = leadSchema.parse(input)
   await dbConnect()
-  const chat = conversationId ? await WaConversationModel.findById(conversationId).select("name pushName phone stage").lean() : null
+  const chat = conversationId ? await WaConversationModel.findById(conversationId).select("name pushName phone stage category").lean() : null
   if (conversationId && !chat) throw new ApiError(404, "This conversation does not exist.")
+  if (chat && !canSeeInbox(user, chat.category)) throw new ApiError(403, "This chat is in an inbox you can't open.")
 
   const { created, message, lead } = await addErpLead({
     clientNumber: `+${phone}`,

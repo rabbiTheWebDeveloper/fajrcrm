@@ -21,9 +21,19 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { Skeleton } from "@/components/ui/skeleton"
-import { adminNav, superAdminNav } from "@/config/navigation"
+import type { InboxView } from "@/config/crm"
+import { adminNav, mainNav, superAdminNav } from "@/config/navigation"
 
 import { NavMenu } from "./nav-menu"
+
+/** With a single inbox, "Inbox" already is that inbox. */
+export function MainNav({ inboxes }: { inboxes: InboxView[] }) {
+  const items = mainNav.map((item) => {
+    const own = item.items?.filter(({ view }) => inboxes.includes(view)) ?? []
+    return { ...item, items: own.length > 1 ? own : undefined }
+  })
+  return <NavMenu items={items} />
+}
 
 export function AdminNav({ showSuperAdmin }: { showSuperAdmin: boolean }) {
   return (

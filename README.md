@@ -28,7 +28,7 @@ pnpm build
 
 | | Agent | Admin | Super admin |
 |---|---|---|---|
-| Answer chats, contacts, leads | yes | yes | yes |
+| Answer chats, contacts, leads | own inboxes | yes | yes |
 | Activity log | | yes | yes |
 | Users, passwords, WhatsApp numbers | | | yes |
 
@@ -52,7 +52,11 @@ show one part of it. The list is `inboxCategories` in `src/config/crm.ts`.
 
 - A chat has one `category`. Teammates change it under "Inbox" in the contact details, and Activity records it.
 - A super admin can give each WhatsApp number an inbox for its new chats, and move its unsorted chats there at once.
-- Everyone sees every inbox. Search looks in all of them.
+- Admins see every inbox. Agents see the ones a super admin picked for them in Users; "Not sorted" is one of them.
+  Agents from before this existed have nothing stored in `inboxes` and see everything until someone picks.
+- The server enforces this. `findConversation` guards single chats and `visibleChats` (`src/lib/inbox-access.ts`) guards
+  lists and counts, so new queries on chats need one of the two.
+- A chat assigned to someone who can no longer open it becomes unassigned.
 
 ## Leads
 

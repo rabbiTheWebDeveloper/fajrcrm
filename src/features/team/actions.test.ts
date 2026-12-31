@@ -1,6 +1,8 @@
 import bcrypt from "bcryptjs"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import type { InboxCategory } from "@/config/crm"
+import { getCurrentUser } from "@/lib/session"
 import { CrmActivityModel } from "@/model/crm-activity-model"
 import { CrmSessionModel } from "@/model/crm-session-model"
 import { UserModel } from "@/model/user-model"
@@ -39,7 +41,7 @@ async function person(name: string, role: string): Promise<string> {
 
 let root: string
 let nadia: string
-const details = { name: "Nadia Islam", email: "nadia@example.com", phone: "01712 345678", role: "agent" }
+const details = { name: "Nadia Islam", email: "nadia@example.com", phone: "01712 345678", role: "agent", inboxes: "after-sales" }
 
 beforeEach(async () => {
   root = await person("root", "super-admin")
@@ -110,5 +112,27 @@ describe("never locks everyone out", () => {
     // The own role can't be changed, even by a made-up request.
     await updateMember({}, form({ name: "Root", email: "root@example.com", phone: "", userId: root, role: "agent" }))
     expect(await UserModel.findById(root).lean()).toMatchObject({ role: "super-admin", isActive: true })
+  })
+})
+
+describe("inboxes of an agent", () => {
+  it("asks for at least one, for agents only", async () => {
+    const values = { ...details, inboxes: "", email: "new@example.com", password: "long-enough-1" }
+    expect(await addMember({}, form(values))).toMatchObject({ fields: { inboxes: "Pick at least one inbox." } })
+    expect(await addMember({}, form({ ...values, role: "admin" }))).toEqual({ done: true })
+  })
+
+  it("applies at once, is logged, and frees chats they can no longer open", async () => {
+    const chat = (jid: string, category: InboxCategory | null) =>
+      WaConversationModel.create({ instance: "a", jid, jids: [jid], category, assignedTo: { user: nadia, name: "nadia" } })
+    await Promise.all([chat("1", "after-sales"), chat("2", "new-sales"), chat("3", null)])
+    cookie = "nadia"
+    expect((await getCurrentUser())?.inboxes).toHaveLength(4)
+    cookie = "root"
+    expect(await updateMember({}, form({ ...details, userId: nadia }))).toEqual({ done: true })
+    cookie = "nadia"
+    expect((await getCurrentUser())?.inboxes).toEqual(["after-sales"])
+    expect((await WaConversationModel.find({ assignedTo: { $ne: null } }).lean()).map((item) => item.jid)).toEqual(["1"])
+    expect(await CrmActivityModel.findOne({ type: "team.updated" }).lean()).toMatchObject({ detail: "Nadia Islam's inboxes to After sales" })
   })
 })

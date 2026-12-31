@@ -1,4 +1,5 @@
 import { INBOX_CHANNEL, VIEWING_CHANNEL_PREFIX } from "@/config/realtime"
+import { findConversation } from "@/features/inbox/queries"
 import { ApiError, withUser } from "@/lib/api"
 import { getPusher } from "@/lib/realtime"
 
@@ -15,6 +16,7 @@ export function POST(request: Request) {
 
     if (channel === INBOX_CHANNEL) return pusher.authorizeChannel(socketId, channel)
     if (new RegExp(`^${VIEWING_CHANNEL_PREFIX}[a-f\\d]{24}$`).test(channel)) {
+      await findConversation(user, channel.slice(VIEWING_CHANNEL_PREFIX.length))
       return pusher.authorizeChannel(socketId, channel, { user_id: user.id, user_info: { name: user.name } })
     }
     throw new ApiError(403, "This channel is not part of the CRM.")

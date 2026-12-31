@@ -1,3 +1,4 @@
+import { findConversation } from "@/features/inbox/queries"
 import { ApiError, parseId, withUser } from "@/lib/api"
 import { WaMessageModel } from "@/model/wa-message-model"
 import { dbConnect } from "@/service/mongo"
@@ -8,11 +9,12 @@ import { clientFor } from "@/service/whatsapp/numbers"
 const INLINE = /^(image\/(jpeg|png|webp|gif)|video\/(mp4|3gpp|webm|quicktime)|audio\/[\w.+-]+)$/
 
 export function GET(request: Request, ctx: RouteContext<"/api/inbox/messages/[id]/media">) {
-  return withUser(request, async () => {
+  return withUser(request, async (user) => {
     const id = parseId((await ctx.params).id, "message")
     await dbConnect()
-    const message = await WaMessageModel.findOne({ _id: id, deletedAt: null }).select("instance keyId media").lean()
+    const message = await WaMessageModel.findOne({ _id: id, deletedAt: null }).select("conversation instance keyId media").lean()
     if (!message?.keyId || !message.media) throw new ApiError(404, "This file does not exist.")
+    await findConversation(user, String(message.conversation))
 
     const client = await clientFor(message.instance)
     const media = await client.getMedia(message.keyId).catch((error) => {

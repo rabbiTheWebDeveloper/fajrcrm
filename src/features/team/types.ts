@@ -1,3 +1,4 @@
+import type { InboxView } from "@/config/crm"
 import type { UserRole } from "@/lib/session"
 
 export type TeamMember = {
@@ -6,6 +7,7 @@ export type TeamMember = {
   email: string
   phone: string
   role: UserRole
+  inboxes: InboxView[]
   active: boolean
   lastLoginAt: string | null
   lastSeenAt: string | null
@@ -14,4 +16,4 @@ export type TeamMember = {
 export const roleLabels: Record<UserRole, string> = { "super-admin": "Super admin", admin: "Admin", agent: "Agent" }
 
 export const ROLE_HINT =
-  "Agents answer chats. Admins also see the activity log. Super admins also manage users and WhatsApp numbers."
+  "Agents see only their own inboxes. Admins see every inbox and the activity log. Super admins also manage users and WhatsApp numbers."
